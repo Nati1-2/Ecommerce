@@ -30,10 +30,14 @@ export const useAuthStore = create<AuthState>()(
       isAuthenticated: false,
       setAuth: (user, token) => {
         if (typeof window !== "undefined") {
-          localStorage.setItem("auth_token", token);
-          document.cookie = `token=${token}; path=/; max-age=604800; SameSite=Lax`;
+          if (token) {
+            localStorage.setItem("auth_token", token);
+            document.cookie = `token=${token}; path=/; max-age=604800; SameSite=Lax`;
+          } else {
+            localStorage.removeItem("auth_token");
+          }
         }
-        set({ user, accessToken: token, isAuthenticated: true });
+        set({ user, accessToken: token || null, isAuthenticated: true });
       },
       logout: () => {
         if (typeof window !== "undefined") {

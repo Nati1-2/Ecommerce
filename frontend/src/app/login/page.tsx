@@ -92,12 +92,12 @@ function LoginContent() {
       }
 
       const state = useAuthStore.getState();
-      if (state.isAuthenticated && state.user && state.accessToken) {
+      if (state.isAuthenticated && state.user) {
         try {
           const res = await fetch("/api/auth/token-status", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: state.accessToken }),
+            body: JSON.stringify(state.accessToken ? { token: state.accessToken } : {}),
             cache: "no-store",
           });
           const data = await res.json().catch(() => null);
@@ -163,16 +163,9 @@ function LoginContent() {
 
       const data = await res.json().catch(() => null);
 
-      if (res.ok && data && (data.token || data.accessToken)) {
-        const token = data.token || data.accessToken;
+      if (res.ok && data && data.user) {
+        const token = data.token || data.accessToken || "";
         const userObj = data.user;
-
-        if (typeof document !== "undefined") {
-          document.cookie = `token=${token}; path=/; max-age=604800; SameSite=Lax`;
-        }
-        if (typeof localStorage !== "undefined") {
-          localStorage.setItem("auth_token", token);
-        }
 
         setAuth(userObj, token);
 
@@ -257,16 +250,9 @@ function LoginContent() {
 
       const data = await res.json().catch(() => null);
 
-      if (res.ok && data && (data.token || data.accessToken)) {
-        const token = data.token || data.accessToken;
+      if (res.ok && data && data.user) {
+        const token = data.token || data.accessToken || "";
         const userObj = data.user;
-
-        if (typeof document !== "undefined") {
-          document.cookie = `token=${token}; path=/; max-age=604800; SameSite=Lax`;
-        }
-        if (typeof localStorage !== "undefined") {
-          localStorage.setItem("auth_token", token);
-        }
 
         setAuth(userObj, token);
 

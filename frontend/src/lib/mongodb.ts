@@ -74,7 +74,14 @@ async function seedDemoUsers() {
 
   // Seed Real Users in dev
   for (const account of REAL_USERS) {
-    const rawPass = account.role === "VENDOR" ? "vendor123" : "password123";
+    const rawPass =
+      account.role === "ADMIN"
+        ? account.email.includes("nati")
+          ? "nati1234"
+          : "admin"
+        : account.role === "VENDOR"
+        ? "vendor123"
+        : "password123";
     const hashedPassword = await bcrypt.hash(rawPass, 10);
     global.inMemoryUsers!.set(account.email.toLowerCase(), {
       id: account.id,
@@ -122,8 +129,36 @@ if (process.env.NODE_ENV !== "production") {
   seedDemoUsers().catch(() => null);
 }
 
+let adminEnsured = false;
+
+async function ensureConfiguredAdmin() {
+  if (adminEnsured) return;
+  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase().trim();
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (!adminEmail || !adminPassword) return;
+  adminEnsured = true;
+  try {
+    const { User } = await import("@/models/User");
+    const existing = await User.findOne({ email: adminEmail }).select("_id").lean();
+    if (!existing) {
+      const hashedPassword = await bcrypt.hash(adminPassword, 12);
+      await User.create({
+        email: adminEmail,
+        password: hashedPassword,
+        name: process.env.ADMIN_NAME || "System Administrator",
+        role: "ADMIN",
+        membership: "SuperAdmin Tier 👑",
+        isVerified: true,
+      });
+    }
+  } catch {
+    adminEnsured = false;
+  }
+}
+
 export async function connectDB() {
   if (cached!.conn) {
+    await ensureConfiguredAdmin();
     return cached!.conn;
   }
 
@@ -141,6 +176,7 @@ export async function connectDB() {
 
   try {
     cached!.conn = await cached!.promise;
+    await ensureConfiguredAdmin();
     if (process.env.NODE_ENV !== "production") {
       import("./dbSeeder").then(m => m.seedDatabaseCollections()).catch(() => null);
     }

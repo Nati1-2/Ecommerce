@@ -11,10 +11,11 @@ export interface TokenPayload {
 
 export async function getUserFromToken(req: NextRequest): Promise<TokenPayload | null> {
   const authHeader = req.headers.get("authorization");
-  const token = authHeader?.startsWith("Bearer ")
-    ? authHeader.slice(7).trim()
-    : req.cookies.get("token")?.value?.trim();
-  if (!token || token === "undefined" || token === "null") return null;
+  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const validBearer = bearerToken && bearerToken !== "undefined" && bearerToken !== "null" ? bearerToken : "";
+  const cookieToken = req.cookies.get("token")?.value?.trim();
+  const token = validBearer || (cookieToken && cookieToken !== "undefined" && cookieToken !== "null" ? cookieToken : "");
+  if (!token) return null;
   const verified = await authTokens.verifyAccessToken(token);
   return verified ? { id: verified.id, email: verified.email, role: verified.role } : null;
 }
