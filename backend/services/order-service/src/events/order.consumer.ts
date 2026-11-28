@@ -43,7 +43,7 @@ export const startOrderConsumers = async (): Promise<void> => {
           await OrderService.updateOrderPaymentCompleted(orderId);
         } else if (routingKey === 'payment.failed') {
           const { orderId, reason } = content;
-          await OrderService.cancelOrderSystem(orderId, reason || 'PAYMENT_FAILED');
+          await OrderService.markOrderPaymentFailed(orderId, reason || 'PAYMENT_FAILED');
         }
 
         channel.ack(msg);

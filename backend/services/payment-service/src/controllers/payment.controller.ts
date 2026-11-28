@@ -17,8 +17,38 @@ export class PaymentController {
       }
 
       const { orderId, amount, currency, items, successUrl, cancelUrl } = req.body;
-      if (!orderId || !amount) {
-        res.status(400).json({ success: false, message: 'orderId and amount are required' });
+      if (!orderId) {
+        res.status(400).json({ success: false, message: 'orderId is required' });
+        return;
+      }
+
+      let authoritativeAmount = Number(amount);
+      const orderServiceUrl = process.env.ORDER_SERVICE_URL;
+      if (orderServiceUrl) {
+        const orderRes = await fetch(`${orderServiceUrl}/api/v1/orders/${encodeURIComponent(orderId)}`, {
+          headers: req.headers.authorization ? { Authorization: req.headers.authorization } : {},
+        });
+        if (!orderRes.ok) {
+          res.status(404).json({ success: false, message: 'Order not found' });
+          return;
+        }
+        const orderJson = (await orderRes.json()) as { data?: { customerId?: string; pricing?: { total?: number } } };
+        const orderData = orderJson?.data;
+        if (!orderData || (orderData.customerId && orderData.customerId !== req.user.id)) {
+          res.status(403).json({ success: false, message: 'Forbidden: Order belongs to another customer' });
+          return;
+        }
+        if (typeof orderData.pricing?.total !== 'number' || orderData.pricing.total <= 0) {
+          res.status(400).json({ success: false, message: 'Invalid authoritative order total' });
+          return;
+        }
+        if (amount !== undefined && Math.abs(Number(amount) - orderData.pricing.total) > 0.01) {
+          res.status(400).json({ success: false, message: 'Client amount does not match authoritative order total' });
+          return;
+        }
+        authoritativeAmount = orderData.pricing.total;
+      } else if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0) {
+        res.status(400).json({ success: false, message: 'Valid positive amount is required' });
         return;
       }
 
@@ -26,7 +56,7 @@ export class PaymentController {
         orderId,
         userId: req.user.id,
         customerEmail: req.user.email,
-        amount: Number(amount),
+        amount: authoritativeAmount,
         currency: currency || 'USD',
         items,
         successUrl,
@@ -148,13 +178,15 @@ export class PaymentController {
       }
 
       const existingPayment = await PaymentService.getPaymentByOrderId(orderId);
-      if (existingPayment) {
-        const isAdmin = req.user.role?.toLowerCase() === 'admin';
-        const isOwner = existingPayment.customerId === req.user.id || existingPayment.userId === req.user.id;
-        if (!isAdmin && !isOwner) {
-          res.status(403).json({ success: false, message: 'Forbidden: You cannot confirm payment for another user\'s order' });
-          return;
-        }
+      if (!existingPayment) {
+        res.status(404).json({ success: false, message: 'Payment record not found for this order' });
+        return;
+      }
+      const isAdmin = req.user.role?.toLowerCase() === 'admin';
+      const isOwner = existingPayment.customerId === req.user.id || existingPayment.userId === req.user.id;
+      if (!isAdmin && !isOwner) {
+        res.status(403).json({ success: false, message: 'Forbidden: You cannot confirm payment for another user\'s order' });
+        return;
       }
 
       const payment = await PaymentService.verifyAndSyncPayment(orderId, paymentIntentId, sessionId);

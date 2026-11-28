@@ -7,6 +7,7 @@ export interface IStockMovement extends Document {
   quantity: number;
   type: MovementType;
   referenceId?: string;
+  expiresAt?: Date;
   notes?: string;
   createdAt: Date;
 }
@@ -31,6 +32,10 @@ const StockMovementSchema: Schema = new Schema(
     referenceId: {
       type: String,
       trim: true,
+      index: true
+    },
+    expiresAt: {
+      type: Date,
       index: true
     },
     notes: {

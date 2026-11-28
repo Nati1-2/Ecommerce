@@ -1,4 +1,5 @@
 import { Payment, IPayment, PaymentProvider } from '../models/Payment.js';
+import { WebhookEvent } from '../models/WebhookEvent.js';
 import { publishPaymentCompleted, publishPaymentFailed } from '../events/payment.publisher.js';
 import { StripeService, CreateCheckoutSessionParams } from './stripe.service.js';
 import { logger } from '../utils/logger.js';
@@ -27,9 +28,26 @@ export class PaymentService {
    * Initializes Stripe Checkout Session & creates local PENDING payment record
    */
   public static async createStripeCheckoutSession(params: CreateCheckoutSessionParams): Promise<{ checkoutUrl: string | null; sessionId: string; payment: IPayment }> {
+    const existing = await Payment.findOne({ orderId: params.orderId });
+    if (existing) {
+      if (existing.customerId && existing.customerId !== params.userId) {
+        throw new Error('Forbidden: You cannot pay for another customer order');
+      }
+      if (existing.status === 'COMPLETED' || existing.status === 'REFUNDED') {
+        throw new Error(`Order ${params.orderId} is already ${existing.status.toLowerCase()}`);
+      }
+      if (existing.status === 'PENDING' && existing.stripeSessionId) {
+        return {
+          checkoutUrl: null,
+          sessionId: existing.stripeSessionId,
+          payment: existing,
+        };
+      }
+    }
+
     const session = await StripeService.createCheckoutSession(params);
-    
-    let payment = await Payment.findOne({ orderId: params.orderId });
+
+    let payment = existing;
     if (!payment) {
       payment = await Payment.create({
         paymentId: this.generatePaymentId(),
@@ -45,6 +63,7 @@ export class PaymentService {
     } else {
       payment.stripeSessionId = session.id;
       payment.provider = 'STRIPE';
+      payment.status = 'PENDING';
       await payment.save();
     }
 
@@ -56,10 +75,25 @@ export class PaymentService {
   }
 
   /**
-   * Handles verified Stripe Webhook Events
+   * Handles verified Stripe Webhook Events with event.id idempotency
    */
   public static async handleStripeWebhookEvent(event: Stripe.Event): Promise<IPayment | null> {
-    logger.info(`Processing Stripe Webhook Event: ${event.type}`);
+    logger.info(`Processing Stripe Webhook Event: ${event.type} (${event.id})`);
+
+    if (event.id) {
+      try {
+        await WebhookEvent.create({
+          stripeEventId: event.id,
+          eventType: event.type,
+        });
+      } catch (err: any) {
+        if (err?.code === 11000) {
+          logger.info(`Duplicate Stripe webhook event ignored idempotently: ${event.id}`);
+          return null;
+        }
+        throw err;
+      }
+    }
 
     switch (event.type) {
       case 'checkout.session.completed': {
@@ -133,6 +167,9 @@ export class PaymentService {
 
     const existingOrderPayment = await Payment.findOne({ orderId, status: { $in: ['PENDING', 'COMPLETED'] } });
     if (existingOrderPayment) {
+      if (existingOrderPayment.customerId && existingOrderPayment.customerId !== customerId) {
+        throw new Error('Forbidden: You cannot pay for another customer order');
+      }
       logger.info(`Payment already exists for order ${orderId}`);
       return existingOrderPayment;
     }
@@ -141,18 +178,14 @@ export class PaymentService {
     let stripePaymentIntentId: string | undefined = undefined;
 
     if (provider === 'STRIPE') {
-      try {
-        const stripeIntent = await StripeService.createPaymentIntent({
-          orderId,
-          userId: customerId,
-          amount,
-          currency,
-        });
-        clientSecret = stripeIntent.client_secret || undefined;
-        stripePaymentIntentId = stripeIntent.id;
-      } catch (stripeErr: any) {
-        logger.warn(`Notice: Stripe API payment intent creation skipped/mocked: ${stripeErr.message}`);
-      }
+      const stripeIntent = await StripeService.createPaymentIntent({
+        orderId,
+        userId: customerId,
+        amount,
+        currency,
+      });
+      clientSecret = stripeIntent.client_secret || undefined;
+      stripePaymentIntentId = stripeIntent.id;
     }
 
     const paymentId = this.generatePaymentId();
@@ -253,62 +286,74 @@ export class PaymentService {
     failureReason?: string;
     stripeSessionId?: string;
     stripePaymentIntentId?: string;
-  }): Promise<IPayment> {
+  }): Promise<IPayment | null> {
     const { transactionId, orderId, status, failureReason, stripeSessionId, stripePaymentIntentId } = payload;
 
-    let payment = await Payment.findOne({ orderId });
-    if (!payment) {
-      logger.warn(`No payment record found for order ${orderId} during webhook processing. Creating default...`);
-      payment = await Payment.create({
-        paymentId: this.generatePaymentId(),
-        orderId,
-        customerId: 'unknown-customer',
-        userId: 'unknown-customer',
-        amount: 0,
-        currency: 'USD',
-        provider: 'STRIPE',
-        status: 'PENDING'
-      });
+    const existing = await Payment.findOne({ orderId });
+    if (!existing) {
+      logger.warn(`No payment record found for unknown order ${orderId} during webhook processing.`);
+      return null;
     }
 
-    payment.transactionId = transactionId;
-    if (stripeSessionId) payment.stripeSessionId = stripeSessionId;
-    if (stripePaymentIntentId) payment.stripePaymentIntentId = stripePaymentIntentId;
-    payment.rawWebhookPayload = payload;
+    const setFields: Record<string, any> = {
+      transactionId,
+      rawWebhookPayload: payload,
+    };
+    if (stripeSessionId) setFields.stripeSessionId = stripeSessionId;
+    if (stripePaymentIntentId) setFields.stripePaymentIntentId = stripePaymentIntentId;
 
     if (status === 'COMPLETED') {
-      payment.status = 'COMPLETED';
-      await payment.save();
+      if (existing.status === 'COMPLETED') {
+        return existing;
+      }
+      if (existing.status === 'REFUNDED') {
+        logger.warn(`Ignored COMPLETED webhook for already REFUNDED order ${orderId}`);
+        return existing;
+      }
+
+      const updated = await Payment.findOneAndUpdate(
+        { orderId, status: { $in: ['PENDING', 'FAILED'] } },
+        { $set: { ...setFields, status: 'COMPLETED' } },
+        { new: true }
+      );
+      if (!updated) return existing;
 
       logger.info(`Payment COMPLETED for Order: ${orderId} (Txn: ${transactionId})`);
-
       await publishPaymentCompleted({
-        paymentId: payment.paymentId,
-        orderId: payment.orderId,
-        customerId: payment.customerId,
-        userId: payment.userId || payment.customerId,
-        amount: payment.amount,
-        provider: payment.provider,
-        transactionId: payment.transactionId
+        paymentId: updated.paymentId,
+        orderId: updated.orderId,
+        customerId: updated.customerId,
+        userId: updated.userId || updated.customerId,
+        amount: updated.amount,
+        provider: updated.provider,
+        transactionId: updated.transactionId
       });
-    } else {
-      payment.status = 'FAILED';
-      payment.failureReason = failureReason || 'Gateway payment declined';
-      await payment.save();
-
-      logger.warn(`Payment FAILED for Order: ${orderId}. Reason: ${payment.failureReason}`);
-
-      await publishPaymentFailed({
-        paymentId: payment.paymentId,
-        orderId: payment.orderId,
-        customerId: payment.customerId,
-        userId: payment.userId || payment.customerId,
-        amount: payment.amount,
-        reason: payment.failureReason
-      });
+      return updated;
     }
 
-    return payment;
+    // FAILED transition: only allowed from PENDING (never overwrite COMPLETED or REFUNDED)
+    if (existing.status !== 'PENDING') {
+      logger.warn(`Ignored FAILED webhook for order ${orderId} because status is ${existing.status}`);
+      return existing;
+    }
+
+    const updated = await Payment.findOneAndUpdate(
+      { orderId, status: 'PENDING' },
+      { $set: { ...setFields, status: 'FAILED', failureReason: failureReason || 'Gateway payment declined' } },
+      { new: true }
+    );
+    if (!updated) return existing;
+
+    logger.warn(`Payment FAILED for Order: ${orderId}. Reason: ${updated.failureReason}`);
+    await publishPaymentFailed({
+      paymentId: updated.paymentId,
+      orderId: updated.orderId,
+      customerId: updated.customerId,
+      userId: updated.userId || updated.customerId,
+      amount: updated.amount,
+      reason: updated.failureReason || 'Gateway payment declined'
+    });
+    return updated;
   }
 
   /**

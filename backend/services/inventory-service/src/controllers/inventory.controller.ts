@@ -28,6 +28,20 @@ export class InventoryController {
       const validated = replenishSchema.parse(req.body);
       const { productId, quantity, warehouseLocation, notes } = validated;
 
+      const authUser = (req as Request & { user?: { id?: string; role?: string } }).user;
+      if (authUser?.role?.toUpperCase() === 'VENDOR' && process.env.PRODUCT_SERVICE_URL) {
+        const prodRes = await fetch(`${process.env.PRODUCT_SERVICE_URL}/api/v1/products/${encodeURIComponent(productId)}`);
+        if (!prodRes.ok) {
+          res.status(404).json({ success: false, message: 'Product not found' });
+          return;
+        }
+        const prodJson = (await prodRes.json()) as { data?: { vendorId?: string } };
+        if (prodJson?.data?.vendorId !== authUser.id) {
+          res.status(403).json({ success: false, message: 'Forbidden: You can only replenish your own products' });
+          return;
+        }
+      }
+
       const item = await InventoryService.replenishStock(
         productId,
         quantity,

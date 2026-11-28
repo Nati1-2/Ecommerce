@@ -25,6 +25,15 @@ export interface CreateOrderPayload {
   discount?: number;
 }
 
+const ALLOWED_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  PENDING: ['RESERVED', 'PAID', 'CANCELLED'],
+  RESERVED: ['PAID', 'CANCELLED'],
+  PAID: ['SHIPPED', 'CANCELLED'],
+  SHIPPED: ['DELIVERED'],
+  DELIVERED: [],
+  CANCELLED: [],
+};
+
 export class OrderService {
   /**
    * Generates a human-readable unique order ID (e.g. ORD-20260726-8942)
@@ -36,19 +45,59 @@ export class OrderService {
   }
 
   /**
-   * Creates a new customer order (Checkout)
+   * Creates a new customer order (Checkout) with server-authoritative pricing
    */
   public static async createOrder(payload: CreateOrderPayload): Promise<IOrder> {
-    const { customerId, items, shippingAddress, tax = 0, shippingFee = 0, discount = 0 } = payload;
+    const { customerId, items, shippingAddress } = payload;
 
-    // Calculate item subtotals and overall pricing
-    const processedItems = items.map((item) => ({
-      ...item,
-      subtotal: item.price * item.quantity
-    }));
+    const productServiceUrl = process.env.PRODUCT_SERVICE_URL;
+    const processedItems = await Promise.all(
+      items.map(async (item) => {
+        let authoritativePrice = item.price;
+        let authoritativeVendorId = item.vendorId;
+        let authoritativeName = item.productName;
 
-    const subtotal = processedItems.reduce((acc, item) => acc + item.subtotal, 0);
-    const total = Math.max(0, subtotal + tax + shippingFee - discount);
+        if (productServiceUrl) {
+          const res = await fetch(`${productServiceUrl}/api/v1/products/${encodeURIComponent(item.productId)}`);
+          if (!res.ok) {
+            throw new Error(`Product ${item.productId} not found or unavailable`);
+          }
+          const body = (await res.json()) as { data?: { price?: number; vendorId?: string; name?: string; status?: string } };
+          const prod = body?.data;
+          if (!prod || (prod.status && prod.status !== 'ACTIVE')) {
+            throw new Error(`Product ${item.productId} is not active`);
+          }
+          if (typeof prod.price !== 'number' || prod.price < 0) {
+            throw new Error(`Invalid authoritative price for product ${item.productId}`);
+          }
+          authoritativePrice = prod.price;
+          authoritativeVendorId = prod.vendorId || authoritativeVendorId;
+          authoritativeName = prod.name || authoritativeName;
+        }
+
+        if (!Number.isFinite(authoritativePrice) || authoritativePrice < 0) {
+          throw new Error(`Invalid price for product ${item.productId}`);
+        }
+        if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+          throw new Error(`Invalid quantity for product ${item.productId}`);
+        }
+
+        return {
+          productId: item.productId,
+          vendorId: authoritativeVendorId,
+          productName: authoritativeName,
+          price: authoritativePrice,
+          quantity: item.quantity,
+          subtotal: Math.round(authoritativePrice * item.quantity * 100) / 100,
+        };
+      })
+    );
+
+    const subtotal = Math.round(processedItems.reduce((acc, item) => acc + item.subtotal, 0) * 100) / 100;
+    const shippingFee = subtotal >= 50 || subtotal === 0 ? 0 : 9.99;
+    const tax = Math.round(subtotal * 0.08 * 100) / 100;
+    const discount = 0; // Discounts must be validated server-side, never trusted from client
+    const total = Math.round(Math.max(0, subtotal + tax + shippingFee - discount) * 100) / 100;
 
     const orderId = this.generateOrderId();
 
@@ -110,41 +159,80 @@ export class OrderService {
     newStatus: OrderStatus,
     reason?: string
   ): Promise<IOrder> {
-    const order = await Order.findOne({ orderId });
-    if (!order) {
+    const existing = await Order.findOne({ orderId });
+    if (!existing) {
       throw new Error(`Order not found: ${orderId}`);
     }
 
-    const prevStatus = order.status;
-    order.status = newStatus;
-
-    if (reason) {
-      order.cancelReason = reason;
+    if (existing.status === newStatus) {
+      return existing;
     }
 
-    await order.save();
-    logger.info(`Order ${orderId} status updated: ${prevStatus} -> ${newStatus}`);
+    const allowedNext = ALLOWED_ORDER_TRANSITIONS[existing.status] || [];
+    if (!allowedNext.includes(newStatus)) {
+      throw new Error(`Invalid order status transition: ${existing.status} -> ${newStatus}`);
+    }
 
+    const prevStatus = existing.status;
+    const update: Record<string, any> = { status: newStatus };
+    if (reason) update.cancelReason = reason;
+
+    const updated = await Order.findOneAndUpdate(
+      { orderId, status: prevStatus },
+      { $set: update },
+      { new: true }
+    );
+    if (!updated) {
+      throw new Error(`Concurrent order status transition conflict for ${orderId}`);
+    }
+
+    logger.info(`Order ${orderId} status updated: ${prevStatus} -> ${newStatus}`);
     await publishOrderStatusUpdated(orderId, prevStatus, newStatus);
-    return order;
+    return updated;
+  }
+
+  /**
+   * Records payment failure without cancelling the order while reservation is active
+   */
+  public static async markOrderPaymentFailed(orderId: string, reason: string): Promise<void> {
+    const updated = await Order.findOneAndUpdate(
+      { orderId, status: { $in: ['PENDING', 'RESERVED'] }, paymentStatus: { $ne: 'PAID' } },
+      { $set: { paymentStatus: 'FAILED', cancelReason: reason } },
+      { new: true }
+    );
+    if (updated) {
+      logger.warn(`Order ${orderId} payment marked FAILED: ${reason}`);
+    }
   }
 
   /**
    * Updates order payment status to PAID and status to PAID
    */
   public static async updateOrderPaymentCompleted(orderId: string): Promise<IOrder> {
-    const order = await Order.findOne({ orderId });
-    if (!order) {
+    const existing = await Order.findOne({ orderId });
+    if (!existing) {
       throw new Error(`Order not found: ${orderId}`);
     }
+    if (existing.status === 'PAID' && existing.paymentStatus === 'PAID') {
+      return existing;
+    }
+    if (!['PENDING', 'RESERVED'].includes(existing.status)) {
+      throw new Error(`Cannot mark order ${orderId} PAID from status ${existing.status}`);
+    }
 
-    order.paymentStatus = 'PAID';
-    order.status = 'PAID';
-    await order.save();
+    const prevStatus = existing.status;
+    const updated = await Order.findOneAndUpdate(
+      { orderId, status: { $in: ['PENDING', 'RESERVED'] } },
+      { $set: { paymentStatus: 'PAID', status: 'PAID' } },
+      { new: true }
+    );
+    if (!updated) {
+      throw new Error(`Concurrent payment completion conflict for order ${orderId}`);
+    }
 
     logger.info(`Order ${orderId} marked as PAID`);
-    await publishOrderStatusUpdated(orderId, 'RESERVED', 'PAID');
-    return order;
+    await publishOrderStatusUpdated(orderId, prevStatus, 'PAID');
+    return updated;
   }
 
   /**

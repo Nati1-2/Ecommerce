@@ -152,6 +152,7 @@ export class InventoryService {
             quantity,
             type: 'RESERVATION',
             referenceId: orderId,
+            expiresAt: new Date(Date.now() + 15 * 60 * 1000),
             notes: `Checkout reservation for order: ${orderId}`
           });
 
@@ -292,5 +293,32 @@ export class InventoryService {
         $lte: [{ $subtract: ['$totalStock', '$reservedStock'] }, '$lowStockThreshold']
       }
     });
+  }
+
+  /**
+   * Releases expired stock reservations that were never completed or manually released
+   */
+  public static async releaseExpiredReservations(): Promise<number> {
+    const expired = await StockMovement.find({
+      type: 'RESERVATION',
+      expiresAt: { $lte: new Date() },
+    }).limit(100);
+
+    let releasedCount = 0;
+    for (const resv of expired) {
+      if (!resv.referenceId) continue;
+      const settled = await StockMovement.findOne({
+        referenceId: resv.referenceId,
+        productId: resv.productId,
+        type: { $in: ['RELEASE', 'DEDUCTION'] },
+      });
+      if (settled) continue;
+
+      await this.releaseStock(resv.referenceId, [
+        { productId: resv.productId, quantity: resv.quantity },
+      ]);
+      releasedCount++;
+    }
+    return releasedCount;
   }
 }
