@@ -10,7 +10,9 @@ services:
         value: production
       - key: MONGO_URI
         sync: false
-      - key: JWT_SECRET
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
         sync: false
 
   - type: web
@@ -24,7 +26,9 @@ services:
         value: production
       - key: MONGO_URI
         sync: false
-      - key: JWT_SECRET
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
         sync: false
 
   - type: web
@@ -82,7 +86,9 @@ services:
         value: production
       - key: MONGO_URI
         sync: false
-      - key: JWT_SECRET
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
         sync: false
       - key: RABBITMQ_URL
         sync: false

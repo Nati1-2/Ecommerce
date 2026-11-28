@@ -67,8 +67,8 @@ export async function PATCH(req: NextRequest) {
 
   try {
     const { productId, stock } = await req.json();
-    if (!productId || typeof stock !== "number") {
-      return NextResponse.json({ error: "productId and stock (number) required" }, { status: 400 });
+    if (!productId || typeof stock !== "number" || !Number.isInteger(stock) || stock < 0) {
+      return NextResponse.json({ error: "productId and non-negative integer stock required" }, { status: 400 });
     }
 
     await connectDB();

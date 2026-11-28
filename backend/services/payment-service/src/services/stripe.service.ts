@@ -134,8 +134,7 @@ export class StripeService {
   public static constructWebhookEvent(payload: Buffer | string, signature: string): Stripe.Event {
     const stripe = getStripeClient();
     if (!env.STRIPE_WEBHOOK_SECRET) {
-      logger.warn('STRIPE_WEBHOOK_SECRET is not configured. Parsing unverified payload...');
-      return typeof payload === 'string' ? JSON.parse(payload) : JSON.parse(payload.toString());
+      throw new Error('STRIPE_WEBHOOK_SECRET is not configured');
     }
     return stripe.webhooks.constructEvent(payload, signature, env.STRIPE_WEBHOOK_SECRET);
   }

@@ -10,14 +10,21 @@ export class ProductController {
   // ── Public Handlers ──────────────────────────────────────────────────────
   static async getProducts(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 20;
-      const category = req.query.category as string;
-      const minPrice = req.query.minPrice ? parseFloat(req.query.minPrice as string) : undefined;
-      const maxPrice = req.query.maxPrice ? parseFloat(req.query.maxPrice as string) : undefined;
-      const search = req.query.search as string;
-      const sort = req.query.sort as string;
-      const status = req.query.status as string;
+      const rawPage = typeof req.query.page === 'string' ? parseInt(req.query.page, 10) : 1;
+      const rawLimit = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : 20;
+      const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+      const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(rawLimit, 100) : 20;
+      const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+      const minPrice = typeof req.query.minPrice === 'string' && !Number.isNaN(parseFloat(req.query.minPrice))
+        ? parseFloat(req.query.minPrice)
+        : undefined;
+      const maxPrice = typeof req.query.maxPrice === 'string' && !Number.isNaN(parseFloat(req.query.maxPrice))
+        ? parseFloat(req.query.maxPrice)
+        : undefined;
+      const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+      const sort = typeof req.query.sort === 'string' ? req.query.sort : undefined;
+      // Public listing must only expose ACTIVE products
+      const status = 'ACTIVE';
 
       const result = await ProductService.getProducts({
         page,

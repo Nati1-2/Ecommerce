@@ -133,13 +133,13 @@ export async function POST(req: NextRequest) {
             stripeCustomerId = user.stripeCustomerId;
           }
         }
-      } catch (err) {
-        // User lookup warning
+      } catch (err: any) {
+        console.warn("User lookup warning in checkout-session:", err?.message || err);
       }
     }
 
-    // Enforce trusted origins for redirect URLs (reject arbitrary client destinations)
-    const trustedAppUrl = process.env.NEXT_PUBLIC_APP_URL || req.headers.get("origin") || "http://localhost:3000";
+    // Enforce trusted origins for redirect URLs (never trust arbitrary client Origin header)
+    const trustedAppUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
     const appOrigin = new URL(trustedAppUrl).origin;
 
     const resolvedSuccessUrl = `${appOrigin}/orders/${order.orderId}?session_id={CHECKOUT_SESSION_ID}`;

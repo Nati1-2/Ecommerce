@@ -69,8 +69,24 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
     // Strict allowlist for updates (Anti-Mass Assignment)
     if (body.name !== undefined) product.name = String(body.name).trim();
     if (body.description !== undefined) product.description = String(body.description).trim();
-    if (body.price !== undefined && !isNaN(Number(body.price))) product.price = Number(body.price);
-    if (body.compareAtPrice !== undefined) product.compareAtPrice = body.compareAtPrice ? Number(body.compareAtPrice) : null;
+    if (body.price !== undefined) {
+      const parsedPrice = Number(body.price);
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        return NextResponse.json({ success: false, error: "Price must be a non-negative number" }, { status: 400 });
+      }
+      product.price = parsedPrice;
+    }
+    if (body.compareAtPrice !== undefined) {
+      if (body.compareAtPrice === null || body.compareAtPrice === "") {
+        product.compareAtPrice = null;
+      } else {
+        const parsedCompare = Number(body.compareAtPrice);
+        if (!Number.isFinite(parsedCompare) || parsedCompare < 0) {
+          return NextResponse.json({ success: false, error: "compareAtPrice must be a non-negative number" }, { status: 400 });
+        }
+        product.compareAtPrice = parsedCompare;
+      }
+    }
     if (body.category !== undefined) product.category = String(body.category).trim();
     if (body.stock !== undefined && !isNaN(Number(body.stock))) product.stock = Math.max(0, Math.floor(Number(body.stock)));
     if (body.brand !== undefined) product.brand = String(body.brand).trim();

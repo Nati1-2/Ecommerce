@@ -183,14 +183,23 @@ export class PaymentService {
    * Verifies payment status with Stripe directly and syncs local payment record
    */
   public static async verifyAndSyncPayment(orderId: string, paymentIntentId?: string, sessionId?: string): Promise<IPayment | null> {
-    let payment = await Payment.findOne({ orderId });
+    const payment = await Payment.findOne({ orderId });
     const stripePiId = paymentIntentId || payment?.stripePaymentIntentId;
     const stripeSession = sessionId || payment?.stripeSessionId;
+    const expectedCents = payment ? Math.round(Number(payment.amount) * 100) : 0;
+    const expectedCurrency = (payment?.currency || 'usd').toLowerCase();
 
     if (stripePiId) {
       try {
         const intent = await StripeService.retrievePaymentIntent(stripePiId);
-        if (intent.status === 'succeeded') {
+        const intentOrderId = intent.metadata?.orderId;
+        const intentCurrency = (intent.currency || '').toLowerCase();
+        if (
+          intent.status === 'succeeded' &&
+          intentOrderId === orderId &&
+          (!expectedCents || intent.amount >= expectedCents) &&
+          (!intentCurrency || intentCurrency === expectedCurrency)
+        ) {
           return this.processWebhook({
             event: 'payment_intent.succeeded',
             transactionId: intent.id,
@@ -207,7 +216,14 @@ export class PaymentService {
     if (stripeSession) {
       try {
         const session = await StripeService.retrieveCheckoutSession(stripeSession);
-        if (session.payment_status === 'paid') {
+        const sessionOrderId = session.metadata?.orderId || session.client_reference_id;
+        const sessionCurrency = (session.currency || '').toLowerCase();
+        if (
+          session.payment_status === 'paid' &&
+          sessionOrderId === orderId &&
+          (!expectedCents || (session.amount_total ?? 0) >= expectedCents) &&
+          (!sessionCurrency || sessionCurrency === expectedCurrency)
+        ) {
           const piId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
           return this.processWebhook({
             event: 'checkout.session.completed',
@@ -315,16 +331,24 @@ export class PaymentService {
       throw new Error(`Cannot refund payment ${paymentId} because status is ${payment.status}`);
     }
 
-    if (payment.stripePaymentIntentId && payment.provider === 'STRIPE') {
+    if (payment.provider === 'STRIPE') {
+      if (!payment.stripePaymentIntentId) {
+        throw new Error(`Cannot refund Stripe payment ${paymentId}: missing stripePaymentIntentId`);
+      }
       await StripeService.refundPayment(payment.stripePaymentIntentId, payment.amount, reason);
     }
 
-    payment.status = 'REFUNDED';
-    payment.refundReason = reason;
-    await payment.save();
+    const updated = await Payment.findOneAndUpdate(
+      { paymentId, status: 'COMPLETED' },
+      { $set: { status: 'REFUNDED', refundReason: reason } },
+      { new: true }
+    );
+    if (!updated) {
+      throw new Error(`Concurrent refund conflict for payment ${paymentId}`);
+    }
 
     logger.info(`Payment ${paymentId} REFUNDED. Reason: ${reason}`);
-    return payment;
+    return updated;
   }
 
   /**

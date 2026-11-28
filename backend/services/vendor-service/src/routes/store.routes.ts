@@ -9,8 +9,8 @@ const router = Router();
 router.get('/slug/:slug', StoreController.getStoreBySlug);
 
 // ── Protected Vendor Store Endpoints ──
-router.post('/', requireAuth, StoreController.createStore);
-router.get('/', requireAuth, StoreController.getStore);
-router.put('/', requireAuth, StoreController.updateStore);
+router.post('/', requireAuth, requireRole(['VENDOR', 'ADMIN']), StoreController.createStore);
+router.get('/', requireAuth, requireRole(['VENDOR', 'ADMIN']), StoreController.getStore);
+router.put('/', requireAuth, requireRole(['VENDOR', 'ADMIN']), StoreController.updateStore);
 
 export const storeRoutes = router;

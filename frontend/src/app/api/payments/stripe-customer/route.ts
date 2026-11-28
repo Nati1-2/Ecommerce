@@ -168,10 +168,15 @@ export async function DELETE(req: NextRequest) {
 
     const stripe = getStripeClient();
     if (stripe && paymentMethodId.startsWith("pm_") && !paymentMethodId.includes("demo")) {
-      try {
+      const pm = await stripe.paymentMethods.retrieve(paymentMethodId).catch(() => null);
+      if (pm && pm.customer && user.stripeCustomerId && pm.customer !== user.stripeCustomerId) {
+        return NextResponse.json(
+          { error: "Forbidden: Payment method does not belong to your account" },
+          { status: 403 }
+        );
+      }
+      if (pm && pm.customer === user.stripeCustomerId) {
         await stripe.paymentMethods.detach(paymentMethodId);
-      } catch (e: any) {
-        console.warn("Stripe PM detach notice:", e.message);
       }
     }
 

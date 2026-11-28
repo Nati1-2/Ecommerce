@@ -8,8 +8,8 @@ const router = Router();
 // Public Webhook callback endpoint for Stripe (signature verification handled in controller)
 router.post('/webhook', PaymentController.handleStripeWebhook);
 
-// Public / Protected payment verification by order ID
-router.get('/verify/:orderId', PaymentController.getPaymentByOrderId);
+// Protected payment verification by order ID
+router.get('/verify/:orderId', authenticateToken, PaymentController.getPaymentByOrderId);
 router.post('/confirm', authenticateToken, PaymentController.confirmPayment);
 
 // Protected routes (JWT Auth required)
@@ -17,8 +17,8 @@ router.post('/checkout-session', authenticateToken, PaymentController.createChec
 router.post('/create-intent', authenticateToken, PaymentController.createIntent);
 router.get('/order/:orderId', authenticateToken, PaymentController.getPaymentByOrderId);
 
-// Admin / Vendor protected routes
-router.post('/:paymentId/refund', authenticateToken, requireRole('admin', 'vendor'), PaymentController.refundPayment);
+// Admin protected routes
+router.post('/:paymentId/refund', authenticateToken, requireRole('admin'), PaymentController.refundPayment);
 router.get('/admin/all', authenticateToken, requireRole('admin'), PaymentController.getAllPayments);
 
 export default router;

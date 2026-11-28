@@ -52,47 +52,27 @@ export class PaymentController {
    */
   public static async handleStripeWebhook(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const sig = req.headers['stripe-signature'] as string;
+      const sig = req.headers['stripe-signature'] as string | undefined;
+      if (!sig) {
+        res.status(400).json({ success: false, error: 'Missing stripe-signature header' });
+        return;
+      }
+
       let event: any;
-
-      if (sig) {
-        try {
-          event = StripeService.constructWebhookEvent(req.body, sig);
-        } catch (err: any) {
-          logger.error(`Webhook Signature Verification Failed: ${err.message}`);
-          res.status(400).send(`Webhook Signature Error: ${err.message}`);
-          return;
-        }
-      } else if (Buffer.isBuffer(req.body)) {
-        try {
-          event = JSON.parse(req.body.toString('utf-8'));
-        } catch {
-          event = req.body;
-        }
-      } else if (typeof req.body === 'string') {
-        try {
-          event = JSON.parse(req.body);
-        } catch {
-          event = req.body;
-        }
-      } else {
-        event = req.body;
+      try {
+        const rawPayload = Buffer.isBuffer(req.body)
+          ? req.body
+          : typeof req.body === 'string'
+          ? req.body
+          : JSON.stringify(req.body);
+        event = StripeService.constructWebhookEvent(rawPayload, sig);
+      } catch (err: any) {
+        logger.error(`Webhook Signature Verification Failed: ${err.message}`);
+        res.status(400).send(`Webhook Signature Error: ${err.message}`);
+        return;
       }
 
-      let payment: any = null;
-      if (event?.type) {
-        payment = await PaymentService.handleStripeWebhookEvent(event);
-      } else if (event?.orderId) {
-        payment = await PaymentService.processWebhook({
-          event: event.event || 'payment.completed',
-          transactionId: event.transactionId || `txn_${Date.now()}`,
-          orderId: event.orderId,
-          status: event.status || 'COMPLETED',
-          failureReason: event.failureReason,
-          stripeSessionId: event.stripeSessionId,
-          stripePaymentIntentId: event.stripePaymentIntentId,
-        });
-      }
+      const payment = await PaymentService.handleStripeWebhookEvent(event);
 
       res.status(200).json({
         received: true,
@@ -202,24 +182,26 @@ export class PaymentController {
       const sessionId = req.query.session_id as string | undefined;
       const paymentIntentId = (req.query.payment_intent || req.query.paymentIntentId) as string | undefined;
 
-      let payment = await PaymentService.getPaymentByOrderId(orderId as string);
-
-      if (payment && (sessionId || paymentIntentId)) {
-        payment = await PaymentService.verifyAndSyncPayment(orderId as string, paymentIntentId, sessionId);
+      if (!req.user) {
+        res.status(401).json({ success: false, message: 'Authentication required' });
+        return;
       }
 
+      let payment = await PaymentService.getPaymentByOrderId(orderId as string);
       if (!payment) {
         res.status(404).json({ success: false, message: 'Payment record not found for this order' });
         return;
       }
 
-      if (req.user) {
-        const isAdmin = req.user.role?.toLowerCase() === 'admin';
-        const isOwner = payment.customerId === req.user.id || payment.userId === req.user.id;
-        if (!isAdmin && !isOwner) {
-          res.status(403).json({ success: false, message: 'Forbidden: Access denied to this payment' });
-          return;
-        }
+      const isAdmin = req.user.role?.toLowerCase() === 'admin';
+      const isOwner = payment.customerId === req.user.id || payment.userId === req.user.id;
+      if (!isAdmin && !isOwner) {
+        res.status(403).json({ success: false, message: 'Forbidden: Access denied to this payment' });
+        return;
+      }
+
+      if (sessionId || paymentIntentId) {
+        payment = await PaymentService.verifyAndSyncPayment(orderId as string, paymentIntentId, sessionId);
       }
 
       res.status(200).json({ success: true, data: payment });

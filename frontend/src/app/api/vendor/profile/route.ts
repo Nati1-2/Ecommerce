@@ -74,13 +74,28 @@ export async function PUT(req: NextRequest) {
   const { payload } = auth;
 
   try {
-    const body = await req.json();
+    const rawBody = await req.json();
+    const { z } = await import("zod");
+    const profileUpdateSchema = z.object({
+      storeName: z.string().min(2).max(120).optional(),
+      description: z.string().max(2000).optional(),
+      logo: z.string().max(1000).optional(),
+      banner: z.string().max(1000).optional(),
+      phone: z.string().max(40).optional(),
+      email: z.string().email().max(200).optional(),
+      address: z.string().max(500).optional(),
+    });
+    const parsed = profileUpdateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid profile update payload" }, { status: 400 });
+    }
+
     await connectDB();
 
     const updated = await VendorProfile.findOneAndUpdate(
       { userId: payload.id },
-      { $set: body },
-      { new: true, upsert: true, runValidators: false }
+      { $set: parsed.data },
+      { new: true, upsert: true, runValidators: true }
     );
 
     return NextResponse.json({ success: true, profile: updated });

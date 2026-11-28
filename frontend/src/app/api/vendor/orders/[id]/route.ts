@@ -30,13 +30,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     await connectDB();
 
-    let order = await Order.findOne({
-      $or: [{ _id: id }, { orderId: id }],
-    });
-
-    if (!order) {
-      order = await Order.findById(id);
-    }
+    const mongoose = await import("mongoose");
+    const query = mongoose.isValidObjectId(id)
+      ? { $or: [{ _id: id }, { orderId: id }] }
+      : { orderId: id };
+    const order = await Order.findOne(query);
 
     if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 

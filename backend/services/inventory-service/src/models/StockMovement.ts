@@ -30,7 +30,8 @@ const StockMovementSchema: Schema = new Schema(
     },
     referenceId: {
       type: String,
-      trim: true
+      trim: true,
+      index: true
     },
     notes: {
       type: String,
@@ -40,6 +41,11 @@ const StockMovementSchema: Schema = new Schema(
   {
     timestamps: { createdAt: true, updatedAt: false }
   }
+);
+
+StockMovementSchema.index(
+  { referenceId: 1, productId: 1, type: 1 },
+  { unique: true, sparse: true }
 );
 
 export const StockMovement = mongoose.model<IStockMovement>('StockMovement', StockMovementSchema);

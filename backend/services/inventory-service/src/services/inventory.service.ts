@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { getRedisClient } from '../config/redis.js';
 import { InventoryItem, IInventoryItem } from '../models/InventoryItem.js';
 import { StockMovement, MovementType } from '../models/StockMovement.js';
@@ -5,42 +6,44 @@ import { publishInventoryLowStock, publishInventoryReserved } from '../events/in
 import { logger } from '../utils/logger.js';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const RELEASE_LOCK_LUA = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`;
 
 export class InventoryService {
   /**
-   * Acquires a distributed lock on a product using Redis NX PX
+   * Acquires a distributed lock on a product using Redis NX PX with a unique ownership token
    */
   private static async acquireLock(
     productId: string,
     ttlMs = 5000,
     retryDelayMs = 100,
     maxRetries = 30
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     const client = getRedisClient();
     const lockKey = `lock:inventory:${productId}`;
+    const lockToken = crypto.randomUUID();
 
     for (let i = 0; i < maxRetries; i++) {
       try {
-        const result = await client.set(lockKey, 'locked', 'PX', ttlMs, 'NX');
+        const result = await client.set(lockKey, lockToken, 'PX', ttlMs, 'NX');
         if (result === 'OK') {
-          return true;
+          return lockToken;
         }
       } catch (err) {
         logger.error(`Error acquiring Redis lock for ${productId}:`, err);
       }
       await sleep(retryDelayMs);
     }
-    return false;
+    return null;
   }
 
   /**
-   * Releases a distributed lock on a product
+   * Atomically releases a distributed lock only if the caller owns lockToken
    */
-  private static async releaseLock(productId: string): Promise<void> {
+  private static async releaseLock(productId: string, lockToken: string): Promise<void> {
     try {
       const client = getRedisClient();
       const lockKey = `lock:inventory:${productId}`;
-      await client.del(lockKey);
+      await client.eval(RELEASE_LOCK_LUA, 1, lockKey, lockToken);
     } catch (err) {
       logger.error(`Error releasing Redis lock for ${productId}:`, err);
     }
@@ -72,19 +75,21 @@ export class InventoryService {
     warehouseLocation?: string,
     notes?: string
   ): Promise<IInventoryItem> {
-    const lockAcquired = await this.acquireLock(productId);
-    if (!lockAcquired) {
+    const lockToken = await this.acquireLock(productId);
+    if (!lockToken) {
       throw new Error(`Failed to acquire inventory lock for product ${productId}`);
     }
 
     try {
-      const item = await this.getInventoryByProductId(productId);
-      
-      item.totalStock += quantity;
+      await this.getInventoryByProductId(productId);
+      const update: Record<string, any> = { $inc: { totalStock: quantity } };
       if (warehouseLocation) {
-        item.warehouseLocation = warehouseLocation;
+        update.$set = { warehouseLocation };
       }
-      await item.save();
+      const item = await InventoryItem.findOneAndUpdate({ productId }, update, { new: true });
+      if (!item) {
+        throw new Error(`Inventory item not found for product ${productId}`);
+      }
 
       await StockMovement.create({
         productId,
@@ -96,7 +101,7 @@ export class InventoryService {
       logger.info(`Stock replenished for ${productId}: +${quantity}. New total: ${item.totalStock}`);
       return item;
     } finally {
-      await this.releaseLock(productId);
+      await this.releaseLock(productId, lockToken);
     }
   }
 
@@ -113,20 +118,34 @@ export class InventoryService {
       for (const item of items) {
         const { productId, quantity } = item;
         
-        const lockAcquired = await this.acquireLock(productId);
-        if (!lockAcquired) {
+        const lockToken = await this.acquireLock(productId);
+        if (!lockToken) {
           throw new Error(`Concurrency Lock Timeout: Could not reserve stock for ${productId}`);
         }
 
         try {
-          const inv = await this.getInventoryByProductId(productId);
-          
-          if (inv.availableStock < quantity) {
-            throw new Error(`Insufficient stock for product ${productId}. Available: ${inv.availableStock}, requested: ${quantity}`);
+          const existingMovement = await StockMovement.findOne({
+            referenceId: orderId,
+            productId,
+            type: 'RESERVATION',
+          });
+          if (existingMovement) {
+            continue;
           }
 
-          inv.reservedStock += quantity;
-          await inv.save();
+          await this.getInventoryByProductId(productId);
+          const updatedInv = await InventoryItem.findOneAndUpdate(
+            {
+              productId,
+              $expr: { $gte: [{ $subtract: ['$totalStock', '$reservedStock'] }, quantity] },
+            },
+            { $inc: { reservedStock: quantity } },
+            { new: true }
+          );
+
+          if (!updatedInv) {
+            throw new Error(`Insufficient stock for product ${productId} (requested: ${quantity})`);
+          }
 
           await StockMovement.create({
             productId,
@@ -139,7 +158,7 @@ export class InventoryService {
           reservedItems.push({ productId, quantity });
           logger.info(`Stock reserved for product ${productId}: ${quantity} items (Order: ${orderId})`);
         } finally {
-          await this.releaseLock(productId);
+          await this.releaseLock(productId, lockToken);
         }
       }
 
@@ -168,18 +187,27 @@ export class InventoryService {
     for (const item of items) {
       const { productId, quantity } = item;
       
-      const lockAcquired = await this.acquireLock(productId);
-      if (!lockAcquired) {
-        logger.error(`Failed to acquire lock to release stock for ${productId}`);
-        continue;
+      const lockToken = await this.acquireLock(productId);
+      if (!lockToken) {
+        throw new Error(`Concurrency Lock Timeout: Failed to acquire lock to release stock for ${productId}`);
       }
 
       try {
-        const inv = await this.getInventoryByProductId(productId);
-        
-        // Decrement reserved stock, capped at 0
-        inv.reservedStock = Math.max(0, inv.reservedStock - quantity);
-        await inv.save();
+        const existingRelease = await StockMovement.findOne({
+          referenceId: orderId,
+          productId,
+          type: 'RELEASE',
+        });
+        if (existingRelease) {
+          continue;
+        }
+
+        await this.getInventoryByProductId(productId);
+        await InventoryItem.findOneAndUpdate(
+          { productId, reservedStock: { $gte: quantity } },
+          { $inc: { reservedStock: -quantity } },
+          { new: true }
+        );
 
         await StockMovement.create({
           productId,
@@ -191,7 +219,7 @@ export class InventoryService {
 
         logger.info(`Released reservation for ${productId}: -${quantity} items (Order: ${orderId})`);
       } finally {
-        await this.releaseLock(productId);
+        await this.releaseLock(productId, lockToken);
       }
     }
   }
@@ -206,19 +234,31 @@ export class InventoryService {
     for (const item of items) {
       const { productId, quantity } = item;
       
-      const lockAcquired = await this.acquireLock(productId);
-      if (!lockAcquired) {
-        logger.error(`Failed to acquire lock to deduct stock for ${productId}`);
-        continue;
+      const lockToken = await this.acquireLock(productId);
+      if (!lockToken) {
+        throw new Error(`Concurrency Lock Timeout: Failed to acquire lock to deduct stock for ${productId}`);
       }
 
       try {
-        const inv = await this.getInventoryByProductId(productId);
-        
-        // Deduct from total and reserved
-        inv.totalStock = Math.max(0, inv.totalStock - quantity);
-        inv.reservedStock = Math.max(0, inv.reservedStock - quantity);
-        await inv.save();
+        const existingDeduction = await StockMovement.findOne({
+          referenceId: orderId,
+          productId,
+          type: 'DEDUCTION',
+        });
+        if (existingDeduction) {
+          continue;
+        }
+
+        await this.getInventoryByProductId(productId);
+        const inv = await InventoryItem.findOneAndUpdate(
+          { productId, totalStock: { $gte: quantity }, reservedStock: { $gte: quantity } },
+          { $inc: { totalStock: -quantity, reservedStock: -quantity } },
+          { new: true }
+        );
+
+        if (!inv) {
+          throw new Error(`Atomic stock deduction failed for product ${productId} (Order: ${orderId})`);
+        }
 
         await StockMovement.create({
           productId,
@@ -236,7 +276,7 @@ export class InventoryService {
           await publishInventoryLowStock(productId, inv.availableStock, inv.lowStockThreshold);
         }
       } finally {
-        await this.releaseLock(productId);
+        await this.releaseLock(productId, lockToken);
       }
     }
   }

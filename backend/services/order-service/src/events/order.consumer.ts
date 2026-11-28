@@ -17,6 +17,7 @@ export const startOrderConsumers = async (): Promise<void> => {
     // Bind keys
     await channel.bindQueue(QUEUE_NAME, EXCHANGE_NAME, 'inventory.reserved');
     await channel.bindQueue(QUEUE_NAME, EXCHANGE_NAME, 'inventory.insufficient');
+    await channel.bindQueue(QUEUE_NAME, EXCHANGE_NAME, 'inventory.reservation_failed');
     await channel.bindQueue(QUEUE_NAME, EXCHANGE_NAME, 'payment.completed');
     await channel.bindQueue(QUEUE_NAME, EXCHANGE_NAME, 'payment.failed');
 
@@ -26,15 +27,15 @@ export const startOrderConsumers = async (): Promise<void> => {
       if (!msg) return;
 
       const routingKey = msg.fields.routingKey;
-      const content = JSON.parse(msg.content.toString());
-
-      logger.info(`Received event: ${routingKey}`, content);
 
       try {
+        const content = JSON.parse(msg.content.toString());
+        logger.info(`Received event: ${routingKey}`, content);
+
         if (routingKey === 'inventory.reserved') {
           const { orderId } = content;
           await OrderService.updateOrderStatus(orderId, 'RESERVED');
-        } else if (routingKey === 'inventory.insufficient') {
+        } else if (routingKey === 'inventory.insufficient' || routingKey === 'inventory.reservation_failed') {
           const { orderId, reason } = content;
           await OrderService.updateOrderStatus(orderId, 'CANCELLED', reason || 'INSUFFICIENT_STOCK');
         } else if (routingKey === 'payment.completed') {

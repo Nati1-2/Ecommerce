@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware.js';
 import { CartService } from '../services/cart.service.js';
@@ -14,7 +15,7 @@ export class CartController {
     if (req.guestId) {
       return `guest:${req.guestId}`;
     }
-    return `guest:default-anon-session`;
+    return `guest:${crypto.randomUUID()}`;
   }
 
   /**

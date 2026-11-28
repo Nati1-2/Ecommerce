@@ -51,9 +51,9 @@ export async function GET(
       return NextResponse.json({ success: false, message: "Order not found" }, { status: 404 });
     }
 
-    // Authorization check: Customer can only view their own order
-    const isPrivileged = decoded.role === "ADMIN" || decoded.role === "VENDOR";
-    if (!isPrivileged && order.userId && order.userId !== decoded.id) {
+    // Authorization check: Customer can only view their own order; Admin can view any order
+    const isAdmin = decoded.role === "ADMIN";
+    if (!isAdmin && order.userId && order.userId !== decoded.id) {
       return NextResponse.json(
         { success: false, error: "Forbidden: You are not authorized to view this order." },
         { status: 403 }

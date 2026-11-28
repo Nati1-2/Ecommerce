@@ -23,10 +23,10 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: './backend/package-lock.json'
 
@@ -40,11 +40,11 @@ jobs:
         run: npm run build:services
 
       - name: Audit Dependency Vulnerabilities
-        run: npm audit --audit-level=high || true
+        run: npm audit --audit-level=high
 
       - name: Run Microservices Unit Tests
         run: |
-          cd services/auth-service && npm run test || true
-          cd ../user-service && npm run test || true
-          cd ../product-service && npm run test || true
-          cd ../vendor-service && npm run test || true
+          npm run test --workspace=services/auth-service
+          npm run test --workspace=services/user-service
+          npm run test --workspace=services/product-service
+          npm run test --workspace=services/vendor-service

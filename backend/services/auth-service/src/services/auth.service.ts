@@ -6,8 +6,8 @@ import { EmailService } from './email.service.js';
 import { publishUserCreatedEvent } from './event.service.js';
 
 export class AuthService {
-  static async register(data: { name: string; email: string; password: string; role?: 'CUSTOMER' | 'VENDOR' | 'ADMIN' }) {
-    const existingUser = await User.findOne({ email: data.email });
+  static async register(data: { name: string; email: string; password: string }) {
+    const existingUser = await User.findOne({ email: data.email.toLowerCase().trim() });
     if (existingUser) {
       throw new Error('User already exists with this email');
     }
@@ -16,10 +16,10 @@ export class AuthService {
     const verificationToken = crypto.randomBytes(32).toString('hex');
 
     const user = await User.create({
-      name: data.name,
-      email: data.email,
+      name: data.name.trim(),
+      email: data.email.toLowerCase().trim(),
       password: hashedPassword,
-      role: data.role || 'CUSTOMER',
+      role: 'CUSTOMER',
       isEmailVerified: false,
       verificationToken,
       status: 'ACTIVE'

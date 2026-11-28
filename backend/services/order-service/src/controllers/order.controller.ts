@@ -99,6 +99,22 @@ export class OrderController {
   public static async shipOrder(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
+      const existingOrder = await OrderService.getOrderById(id as string);
+      if (!existingOrder) {
+        res.status(404).json({ success: false, message: 'Order not found' });
+        return;
+      }
+      const isAdmin = req.user?.role?.toUpperCase() === 'ADMIN';
+      const isVendorOfOrder = existingOrder.items.some((item: any) => item.vendorId === req.user?.id);
+
+      if (!isAdmin && !isVendorOfOrder) {
+        res.status(403).json({
+          success: false,
+          message: 'Forbidden: You do not own any items in this order'
+        });
+        return;
+      }
+
       const validated = updateShippingSchema.parse(req.body);
       const estimatedDelivery = validated.estimatedDelivery ? new Date(validated.estimatedDelivery) : undefined;
 
@@ -125,6 +141,21 @@ export class OrderController {
   public static async cancelOrder(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
+      const existingOrder = await OrderService.getOrderById(id as string);
+      if (!existingOrder) {
+        res.status(404).json({ success: false, message: 'Order not found' });
+        return;
+      }
+      const isAdmin = req.user?.role?.toUpperCase() === 'ADMIN';
+
+      if (!isAdmin && existingOrder.customerId !== req.user?.id) {
+        res.status(403).json({
+          success: false,
+          message: 'Forbidden: You are not authorized to cancel another user order'
+        });
+        return;
+      }
+
       const validated = cancelOrderSchema.parse(req.body);
 
       const order = await OrderService.cancelOrder(id as string, validated.reason);

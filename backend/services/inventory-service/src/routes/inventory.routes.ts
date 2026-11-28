@@ -17,9 +17,9 @@ router.get('/admin/low-stock', authorize('ADMIN', 'VENDOR'), InventoryController
 // Replenish stock - Admin & Vendor
 router.post('/replenish', authorize('ADMIN', 'VENDOR'), InventoryController.replenish);
 
-// Internal/Gateway reservation, release, and deduction endpoints
-router.post('/reserve', authorize('ADMIN', 'VENDOR', 'CUSTOMER'), InventoryController.reserve);
-router.post('/release', authorize('ADMIN', 'VENDOR', 'CUSTOMER'), InventoryController.release);
-router.post('/deduct', authorize('ADMIN', 'VENDOR', 'CUSTOMER'), InventoryController.deduct);
+// Internal/Gateway reservation, release, and deduction endpoints (Admin / service-level only)
+router.post('/reserve', authorize('ADMIN'), InventoryController.reserve);
+router.post('/release', authorize('ADMIN'), InventoryController.release);
+router.post('/deduct', authorize('ADMIN'), InventoryController.deduct);
 
 export default router;
