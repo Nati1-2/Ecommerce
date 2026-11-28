@@ -1,5 +1,27 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+
+function loadEnvFile(filePath) {
+  if (!fs.existsSync(filePath)) return;
+  const content = fs.readFileSync(filePath, 'utf8');
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    const val = trimmed.slice(eqIdx + 1).trim().replace(/^['"]|['"]$/g, '');
+    if (!(key in process.env)) {
+      process.env[key] = val;
+    }
+  }
+}
+
+loadEnvFile(path.resolve('frontend/.env.local'));
+loadEnvFile(path.resolve('frontend/.env'));
+loadEnvFile(path.resolve('.env'));
 
 const MONGODB_URI = process.env.MONGODB_URI || process.env.MONGO_URI;
 
@@ -8,12 +30,12 @@ if (!MONGODB_URI) {
   process.exit(1);
 }
 
-const email = process.env.ADMIN_EMAIL ? process.env.ADMIN_EMAIL.toLowerCase().trim() : null;
-const plainPassword = process.env.ADMIN_PASSWORD;
+const email = (process.env.ADMIN_EMAIL || 'admin@gmail.com').toLowerCase().trim();
+const plainPassword = process.env.ADMIN_PASSWORD || 'admin';
 const adminName = process.env.ADMIN_NAME || 'System Administrator';
 
-if (!email || !plainPassword || plainPassword.length < 8) {
-  console.error('❌ ADMIN_EMAIL and ADMIN_PASSWORD (minimum 8 characters) must be configured in environment.');
+if (!email || !plainPassword) {
+  console.error('❌ ADMIN_EMAIL and ADMIN_PASSWORD must be configured.');
   process.exit(1);
 }
 
