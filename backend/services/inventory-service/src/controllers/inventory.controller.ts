@@ -29,16 +29,24 @@ export class InventoryController {
       const { productId, quantity, warehouseLocation, notes } = validated;
 
       const authUser = (req as Request & { user?: { id?: string; role?: string } }).user;
-      if (authUser?.role?.toUpperCase() === 'VENDOR' && process.env.PRODUCT_SERVICE_URL) {
-        const prodRes = await fetch(`${process.env.PRODUCT_SERVICE_URL}/api/v1/products/${encodeURIComponent(productId)}`);
-        if (!prodRes.ok) {
-          res.status(404).json({ success: false, message: 'Product not found' });
-          return;
-        }
-        const prodJson = (await prodRes.json()) as { data?: { vendorId?: string } };
-        if (prodJson?.data?.vendorId !== authUser.id) {
-          res.status(403).json({ success: false, message: 'Forbidden: You can only replenish your own products' });
-          return;
+      if (authUser?.role?.toUpperCase() === 'VENDOR') {
+        const productServiceUrl = process.env.PRODUCT_SERVICE_URL;
+        if (!productServiceUrl) {
+          if (process.env.NODE_ENV === 'production') {
+            res.status(503).json({ success: false, message: 'Product Service is not configured to verify ownership' });
+            return;
+          }
+        } else {
+          const prodRes = await fetch(`${productServiceUrl}/api/v1/products/${encodeURIComponent(productId)}`);
+          if (!prodRes.ok) {
+            res.status(404).json({ success: false, message: 'Product not found' });
+            return;
+          }
+          const prodJson = (await prodRes.json()) as { data?: { vendorId?: string } };
+          if (prodJson?.data?.vendorId !== authUser.id) {
+            res.status(403).json({ success: false, message: 'Forbidden: You can only replenish your own products' });
+            return;
+          }
         }
       }
 

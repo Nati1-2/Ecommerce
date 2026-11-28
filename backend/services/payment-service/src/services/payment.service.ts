@@ -75,79 +75,133 @@ export class PaymentService {
   }
 
   /**
-   * Handles verified Stripe Webhook Events with event.id idempotency
+   * Handles verified Stripe Webhook Events with PROCESSING/PROCESSED/FAILED idempotency
    */
   public static async handleStripeWebhookEvent(event: Stripe.Event): Promise<IPayment | null> {
     logger.info(`Processing Stripe Webhook Event: ${event.type} (${event.id})`);
 
     if (event.id) {
-      try {
-        await WebhookEvent.create({
-          stripeEventId: event.id,
-          eventType: event.type,
-        });
-      } catch (err: any) {
-        if (err?.code === 11000) {
-          logger.info(`Duplicate Stripe webhook event ignored idempotently: ${event.id}`);
+      const existingEvent = await WebhookEvent.findOne({ stripeEventId: event.id });
+      if (existingEvent) {
+        if (existingEvent.status === 'PROCESSED' || existingEvent.status === 'PROCESSING') {
+          logger.info(`Duplicate or in-flight Stripe webhook event ignored: ${event.id} (${existingEvent.status})`);
           return null;
         }
-        throw err;
+        // Retry a previously FAILED event atomically
+        const claimed = await WebhookEvent.findOneAndUpdate(
+          { stripeEventId: event.id, status: 'FAILED' },
+          { $set: { status: 'PROCESSING', lastError: undefined }, $inc: { attempts: 1 } },
+          { new: true }
+        );
+        if (!claimed) {
+          return null;
+        }
+      } else {
+        try {
+          await WebhookEvent.create({
+            stripeEventId: event.id,
+            eventType: event.type,
+            status: 'PROCESSING',
+            attempts: 1,
+          });
+        } catch (err: any) {
+          if (err?.code === 11000) {
+            logger.info(`Concurrent duplicate Stripe webhook event ignored: ${event.id}`);
+            return null;
+          }
+          throw err;
+        }
       }
     }
 
-    switch (event.type) {
-      case 'checkout.session.completed': {
-        const session = event.data.object as Stripe.Checkout.Session;
-        const orderId = session.client_reference_id || session.metadata?.orderId;
-        const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
-        
-        if (!orderId) {
-          logger.warn(`Stripe session ${session.id} missing orderId metadata.`);
-          return null;
+    let orderIdForEvent: string | undefined;
+    try {
+      let result: IPayment | null = null;
+
+      switch (event.type) {
+        case 'checkout.session.completed': {
+          const session = event.data.object as Stripe.Checkout.Session;
+          const orderId = session.client_reference_id || session.metadata?.orderId;
+          orderIdForEvent = orderId;
+          const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
+
+          if (!orderId) {
+            logger.warn(`Stripe session ${session.id} missing orderId metadata.`);
+            break;
+          }
+
+          result = await this.processWebhook({
+            event: event.type,
+            transactionId: paymentIntentId || session.id,
+            orderId,
+            customerId: session.metadata?.userId,
+            expectedAmountCents: typeof session.amount_total === 'number' ? session.amount_total : undefined,
+            expectedCurrency: session.currency || undefined,
+            status: 'COMPLETED',
+            stripeSessionId: session.id,
+            stripePaymentIntentId: paymentIntentId
+          });
+          break;
         }
 
-        return this.processWebhook({
-          event: event.type,
-          transactionId: paymentIntentId || session.id,
-          orderId,
-          status: 'COMPLETED',
-          stripeSessionId: session.id,
-          stripePaymentIntentId: paymentIntentId
-        });
+        case 'payment_intent.succeeded': {
+          const intent = event.data.object as Stripe.PaymentIntent;
+          const orderId = intent.metadata?.orderId;
+          orderIdForEvent = orderId;
+          if (!orderId) break;
+
+          result = await this.processWebhook({
+            event: event.type,
+            transactionId: intent.id,
+            orderId,
+            customerId: intent.metadata?.userId,
+            expectedAmountCents: intent.amount_received || intent.amount,
+            expectedCurrency: intent.currency,
+            status: 'COMPLETED',
+            stripePaymentIntentId: intent.id
+          });
+          break;
+        }
+
+        case 'payment_intent.payment_failed': {
+          const intent = event.data.object as Stripe.PaymentIntent;
+          const orderId = intent.metadata?.orderId;
+          orderIdForEvent = orderId;
+          if (!orderId) break;
+
+          result = await this.processWebhook({
+            event: event.type,
+            transactionId: intent.id,
+            orderId,
+            customerId: intent.metadata?.userId,
+            status: 'FAILED',
+            failureReason: intent.last_payment_error?.message || 'Payment intent failed',
+            stripePaymentIntentId: intent.id
+          });
+          break;
+        }
+
+        default:
+          logger.info(`Unhandled Stripe event type: ${event.type}`);
+          break;
       }
 
-      case 'payment_intent.succeeded': {
-        const intent = event.data.object as Stripe.PaymentIntent;
-        const orderId = intent.metadata?.orderId;
-        if (!orderId) return null;
-
-        return this.processWebhook({
-          event: event.type,
-          transactionId: intent.id,
-          orderId,
-          status: 'COMPLETED',
-          stripePaymentIntentId: intent.id
-        });
+      if (event.id) {
+        await WebhookEvent.findOneAndUpdate(
+          { stripeEventId: event.id },
+          { $set: { status: 'PROCESSED', orderId: orderIdForEvent, processedAt: new Date() } }
+        );
       }
 
-      case 'payment_intent.payment_failed': {
-        const intent = event.data.object as Stripe.PaymentIntent;
-        const orderId = intent.metadata?.orderId;
-        if (!orderId) return null;
-
-        return this.processWebhook({
-          event: event.type,
-          transactionId: intent.id,
-          orderId,
-          status: 'FAILED',
-          failureReason: intent.last_payment_error?.message || 'Payment intent failed',
-          stripePaymentIntentId: intent.id
-        });
+      return result;
+    } catch (err: any) {
+      if (event.id) {
+        await WebhookEvent.findOneAndUpdate(
+          { stripeEventId: event.id },
+          { $set: { status: 'FAILED', orderId: orderIdForEvent, lastError: err?.message || 'Processing error' } }
+        ).catch(() => null);
       }
-
-      default:
-        logger.info(`Unhandled Stripe event type: ${event.type}`);
-        return null;
+      throw err;
     }
   }
 
@@ -282,17 +336,49 @@ export class PaymentService {
     event: string;
     transactionId: string;
     orderId: string;
+    customerId?: string;
+    expectedAmountCents?: number;
+    expectedCurrency?: string;
     status: 'COMPLETED' | 'FAILED';
     failureReason?: string;
     stripeSessionId?: string;
     stripePaymentIntentId?: string;
   }): Promise<IPayment | null> {
-    const { transactionId, orderId, status, failureReason, stripeSessionId, stripePaymentIntentId } = payload;
+    const {
+      transactionId,
+      orderId,
+      customerId,
+      expectedAmountCents,
+      expectedCurrency,
+      status,
+      failureReason,
+      stripeSessionId,
+      stripePaymentIntentId,
+    } = payload;
 
     const existing = await Payment.findOne({ orderId });
     if (!existing) {
       logger.warn(`No payment record found for unknown order ${orderId} during webhook processing.`);
       return null;
+    }
+
+    if (customerId && existing.customerId && existing.customerId !== customerId) {
+      throw new Error(`Customer ID mismatch for order ${orderId}`);
+    }
+
+    if (status === 'COMPLETED') {
+      if (typeof expectedAmountCents === 'number') {
+        const orderCents = Math.round(Number(existing.amount) * 100);
+        if (Math.abs(expectedAmountCents - orderCents) > 1) {
+          throw new Error(`Stripe amount mismatch for order ${orderId}: expected ${orderCents}, got ${expectedAmountCents}`);
+        }
+      }
+      if (expectedCurrency) {
+        const orderCurrency = (existing.currency || 'USD').toLowerCase();
+        if (expectedCurrency.toLowerCase() !== orderCurrency) {
+          throw new Error(`Stripe currency mismatch for order ${orderId}: expected ${orderCurrency}, got ${expectedCurrency}`);
+        }
+      }
     }
 
     const setFields: Record<string, any> = {

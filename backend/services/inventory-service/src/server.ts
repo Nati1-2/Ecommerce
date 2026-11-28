@@ -4,6 +4,7 @@ import { connectDB } from './config/database.js';
 import { connectRedis, getRedisClient } from './config/redis.js';
 import { connectRabbitMQ } from './events/inventory.publisher.js';
 import { connectConsumer } from './events/inventory.consumer.js';
+import { InventoryService } from './services/inventory.service.js';
 import { logger } from './utils/logger.js';
 
 const startServer = async () => {
@@ -18,7 +19,14 @@ const startServer = async () => {
     await connectRabbitMQ();
     await connectConsumer();
 
-    // 4. Start HTTP Server
+    // 4. Start Reservation Expiry Worker
+    const expiryTimer = setInterval(() => {
+      InventoryService.releaseExpiredReservations().catch((err) => {
+        logger.error('Reservation expiry sweep failed:', err);
+      });
+    }, 60_000);
+
+    // 5. Start HTTP Server
     const server = app.listen(env.PORT, () => {
       logger.info(`🚀 Inventory Service listening on port ${env.PORT} in ${env.NODE_ENV} mode`);
     });
@@ -26,6 +34,7 @@ const startServer = async () => {
     // Graceful Shutdown
     const gracefulShutdown = async () => {
       logger.info('Shutting down Inventory Service gracefully...');
+      clearInterval(expiryTimer);
       
       server.close(() => {
         logger.info('HTTP server closed.');

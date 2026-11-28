@@ -120,3 +120,24 @@ The Nati Store platform has a well-structured multi-vendor architecture (Next.js
 - **LOW-01:** Shallow `/health` checks (no DB readiness check) and missing `SIGTERM`/`SIGINT` graceful shutdown handlers across backend services.
 - **LOW-02:** `product-service/src/routes/category.routes.ts` line 10 routes `GET /:id/products` to `CategoryController.getAllCategories` instead of `ProductController.getProductsByCategory`.
 - **LOW-03:** `vercel.json` uses `npm install` instead of `npm ci`; root `package.json` has redundant `next` `devDependency`.
+
+
+---
+
+## Remediation & Verification Status (Updated 2026-11-28)
+
+All Critical and High findings above affecting **Stripe checkout/webhooks**, **inventory atomicity & locking**, **order lifecycle & RBAC**, **auth registration & seeding**, and **CI/CD pipelines** have been remediated:
+
+- **Payment & Checkout (`payment-service` & Next.js `/api/payments/*`):**
+  - Server-authoritative line items, amounts, and currencies fetched from `order-service` (`ORDER_SERVICE_URL` required in production).
+  - `WebhookEvent` state machine (`PROCESSING` → `PROCESSED` / `FAILED`) with atomic deduplication and safe retry of `FAILED` events.
+  - Strict payment state transitions (`PENDING` → `COMPLETED`/`FAILED`; `COMPLETED` → `REFUNDED`), rejecting amount/currency/customer mismatches and zero-value fallbacks.
+- **Inventory (`inventory-service`):**
+  - Unique Redis lock ownership tokens (`crypto.randomUUID()`) + atomic Lua compare-and-delete release.
+  - Atomic MongoDB `$expr` / `$inc` stock updates and unique `{ referenceId, productId, type }` `StockMovement` index for idempotent reservations/releases/deductions.
+  - Background reservation expiry sweeper (`releaseExpiredReservations`) that skips `PAID`/`SHIPPED`/`DELIVERED` orders.
+  - Vendor ownership verification on `replenish` via `PRODUCT_SERVICE_URL`.
+- **Orders (`order-service`):**
+  - Server-side pricing via `PRODUCT_SERVICE_URL` (`createOrder`), ownership enforcement on `shipOrder`/`cancelOrder`, and strict `ALLOWED_ORDER_TRANSITIONS` state machine.
+- **Service-Level Integration Tests:**
+  - Added `tests/integration/services_lifecycle.test.ts` exercising the compiled `PaymentController`, `PaymentService`, `WebhookEvent`, `InventoryService`, `InventoryController`, `OrderService`, and `OrderController`.

@@ -42,9 +42,10 @@ jobs:
       - name: Audit Dependency Vulnerabilities
         run: npm audit --audit-level=high
 
-      - name: Run Microservices Unit Tests
+      - name: Run Microservices & Service-Level Integration Tests
         run: |
           npm run test --workspace=services/auth-service
           npm run test --workspace=services/user-service
           npm run test --workspace=services/product-service
           npm run test --workspace=services/vendor-service
+          node --test --experimental-strip-types ../tests/unit/order.test.ts ../tests/unit/security_fixes.test.ts ../tests/unit/inventory_concurrency.test.ts ../tests/integration/services_lifecycle.test.ts ../tests/security/backend_token.test.ts

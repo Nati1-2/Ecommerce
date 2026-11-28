@@ -16,26 +16,50 @@ export class PaymentController {
         return;
       }
 
-      const { orderId, amount, currency, items, successUrl, cancelUrl } = req.body;
+      const { orderId, amount, currency, successUrl, cancelUrl } = req.body;
       if (!orderId) {
         res.status(400).json({ success: false, message: 'orderId is required' });
         return;
       }
 
-      let authoritativeAmount = Number(amount);
       const orderServiceUrl = process.env.ORDER_SERVICE_URL;
+      if (process.env.NODE_ENV === 'production' && !orderServiceUrl) {
+        res.status(503).json({ success: false, message: 'Order Service is not configured' });
+        return;
+      }
+
+      let authoritativeAmount = Number(amount);
+      let authoritativeCurrency = (currency || 'USD').toUpperCase();
+      let authoritativeItems: Array<{ name: string; amount: number; quantity: number }> | undefined;
+
       if (orderServiceUrl) {
         const orderRes = await fetch(`${orderServiceUrl}/api/v1/orders/${encodeURIComponent(orderId)}`, {
           headers: req.headers.authorization ? { Authorization: req.headers.authorization } : {},
         });
         if (!orderRes.ok) {
-          res.status(404).json({ success: false, message: 'Order not found' });
+          res.status(orderRes.status === 404 ? 404 : 503).json({
+            success: false,
+            message: orderRes.status === 404 ? 'Order not found' : 'Order Service unavailable',
+          });
           return;
         }
-        const orderJson = (await orderRes.json()) as { data?: { customerId?: string; pricing?: { total?: number } } };
+        const orderJson = (await orderRes.json()) as {
+          data?: {
+            customerId?: string;
+            status?: string;
+            paymentStatus?: string;
+            currency?: string;
+            items?: Array<{ productName?: string; price?: number; quantity?: number }>;
+            pricing?: { total?: number; tax?: number; shippingFee?: number };
+          };
+        };
         const orderData = orderJson?.data;
         if (!orderData || (orderData.customerId && orderData.customerId !== req.user.id)) {
           res.status(403).json({ success: false, message: 'Forbidden: Order belongs to another customer' });
+          return;
+        }
+        if (['CANCELLED', 'PAID', 'SHIPPED', 'DELIVERED'].includes(orderData.status || '') || orderData.paymentStatus === 'PAID') {
+          res.status(400).json({ success: false, message: `Order ${orderId} cannot be paid in status ${orderData.status}` });
           return;
         }
         if (typeof orderData.pricing?.total !== 'number' || orderData.pricing.total <= 0) {
@@ -47,6 +71,20 @@ export class PaymentController {
           return;
         }
         authoritativeAmount = orderData.pricing.total;
+        authoritativeCurrency = (orderData.currency || 'USD').toUpperCase();
+
+        if (Array.isArray(orderData.items) && orderData.items.length > 0) {
+          authoritativeItems = orderData.items.map((item) => ({
+            name: item.productName || 'Order Item',
+            amount: Number(item.price || 0),
+            quantity: Number(item.quantity || 1),
+          }));
+          const itemsTotal = authoritativeItems.reduce((s, i) => s + i.amount * i.quantity, 0);
+          const extra = Math.round((authoritativeAmount - itemsTotal) * 100) / 100;
+          if (extra > 0) {
+            authoritativeItems.push({ name: 'Shipping & Tax', amount: extra, quantity: 1 });
+          }
+        }
       } else if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0) {
         res.status(400).json({ success: false, message: 'Valid positive amount is required' });
         return;
@@ -57,8 +95,8 @@ export class PaymentController {
         userId: req.user.id,
         customerEmail: req.user.email,
         amount: authoritativeAmount,
-        currency: currency || 'USD',
-        items,
+        currency: authoritativeCurrency,
+        items: authoritativeItems,
         successUrl,
         cancelUrl
       });
@@ -143,10 +181,55 @@ export class PaymentController {
       }
 
       const validated = createPaymentIntentSchema.parse(req.body);
+      let authoritativeAmount = validated.amount;
+      let authoritativeCurrency = (validated.currency || 'USD').toUpperCase();
+
+      const orderServiceUrl = process.env.ORDER_SERVICE_URL;
+      if (process.env.NODE_ENV === 'production' && !orderServiceUrl) {
+        res.status(503).json({ success: false, message: 'Order Service is not configured' });
+        return;
+      }
+      if (orderServiceUrl) {
+        const orderRes = await fetch(`${orderServiceUrl}/api/v1/orders/${encodeURIComponent(validated.orderId)}`, {
+          headers: req.headers.authorization ? { Authorization: req.headers.authorization } : {},
+        });
+        if (!orderRes.ok) {
+          res.status(orderRes.status === 404 ? 404 : 503).json({
+            success: false,
+            message: orderRes.status === 404 ? 'Order not found' : 'Order Service unavailable',
+          });
+          return;
+        }
+        const orderJson = (await orderRes.json()) as {
+          data?: { customerId?: string; status?: string; paymentStatus?: string; currency?: string; pricing?: { total?: number } };
+        };
+        const orderData = orderJson?.data;
+        if (!orderData || (orderData.customerId && orderData.customerId !== req.user.id)) {
+          res.status(403).json({ success: false, message: 'Forbidden: Order belongs to another customer' });
+          return;
+        }
+        if (['CANCELLED', 'PAID', 'SHIPPED', 'DELIVERED'].includes(orderData.status || '') || orderData.paymentStatus === 'PAID') {
+          res.status(400).json({ success: false, message: `Order ${validated.orderId} cannot be paid in status ${orderData.status}` });
+          return;
+        }
+        if (typeof orderData.pricing?.total !== 'number' || orderData.pricing.total <= 0) {
+          res.status(400).json({ success: false, message: 'Invalid authoritative order total' });
+          return;
+        }
+        if (Math.abs(validated.amount - orderData.pricing.total) > 0.01) {
+          res.status(400).json({ success: false, message: 'Client amount does not match authoritative order total' });
+          return;
+        }
+        authoritativeAmount = orderData.pricing.total;
+        authoritativeCurrency = (orderData.currency || 'USD').toUpperCase();
+      }
+
       const payment = await PaymentService.createPaymentIntent({
         customerId: req.user.id,
         customerEmail: validated.customerEmail || req.user.email,
-        ...validated
+        ...validated,
+        amount: authoritativeAmount,
+        currency: authoritativeCurrency,
       });
 
       res.status(201).json({

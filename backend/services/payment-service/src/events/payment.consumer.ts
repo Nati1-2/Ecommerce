@@ -24,11 +24,11 @@ export const startPaymentConsumers = async (): Promise<void> => {
       if (!msg) return;
 
       const routingKey = msg.fields.routingKey;
-      const content = JSON.parse(msg.content.toString());
-
-      logger.info(`Received event: ${routingKey}`, content);
 
       try {
+        const content = JSON.parse(msg.content.toString());
+        logger.info(`Received event: ${routingKey}`, content);
+
         if (routingKey === 'order.created') {
           const { orderId, customerId, totalAmount } = content;
           await PaymentService.handleOrderCreatedEvent(orderId, customerId, totalAmount);

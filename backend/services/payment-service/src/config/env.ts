@@ -11,6 +11,9 @@ if (process.env.NODE_ENV === 'production') {
   if (!process.env.STRIPE_WEBHOOK_SECRET) {
     throw new Error('FATAL: STRIPE_WEBHOOK_SECRET environment variable is missing in production.');
   }
+  if (!process.env.ORDER_SERVICE_URL) {
+    throw new Error('FATAL: ORDER_SERVICE_URL environment variable is missing in production.');
+  }
 }
 
 export const env = {

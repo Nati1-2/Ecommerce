@@ -194,13 +194,20 @@ export class InventoryService {
       }
 
       try {
-        const existingRelease = await StockMovement.findOne({
-          referenceId: orderId,
-          productId,
-          type: 'RELEASE',
-        });
-        if (existingRelease) {
-          continue;
+        try {
+          await StockMovement.create({
+            productId,
+            quantity: -quantity,
+            type: 'RELEASE',
+            referenceId: orderId,
+            notes: `Reservation release for order: ${orderId}`
+          });
+        } catch (err: any) {
+          if (err?.code === 11000) {
+            logger.info(`Duplicate release ignored idempotently for ${productId} (Order: ${orderId})`);
+            continue;
+          }
+          throw err;
         }
 
         await this.getInventoryByProductId(productId);
@@ -209,14 +216,6 @@ export class InventoryService {
           { $inc: { reservedStock: -quantity } },
           { new: true }
         );
-
-        await StockMovement.create({
-          productId,
-          quantity: -quantity,
-          type: 'RELEASE',
-          referenceId: orderId,
-          notes: `Reservation release for order: ${orderId}`
-        });
 
         logger.info(`Released reservation for ${productId}: -${quantity} items (Order: ${orderId})`);
       } finally {
@@ -305,6 +304,7 @@ export class InventoryService {
     }).limit(100);
 
     let releasedCount = 0;
+    const orderServiceUrl = process.env.ORDER_SERVICE_URL;
     for (const resv of expired) {
       if (!resv.referenceId) continue;
       const settled = await StockMovement.findOne({
@@ -313,6 +313,23 @@ export class InventoryService {
         type: { $in: ['RELEASE', 'DEDUCTION'] },
       });
       if (settled) continue;
+
+      if (orderServiceUrl) {
+        try {
+          const orderRes = await fetch(`${orderServiceUrl}/api/v1/orders/${encodeURIComponent(resv.referenceId)}`);
+          if (orderRes.ok) {
+            const orderJson = (await orderRes.json()) as { data?: { status?: string; paymentStatus?: string } };
+            const status = orderJson?.data?.status;
+            const paymentStatus = orderJson?.data?.paymentStatus;
+            if (paymentStatus === 'PAID' || ['PAID', 'SHIPPED', 'DELIVERED'].includes(status || '')) {
+              continue;
+            }
+          }
+        } catch (err: any) {
+          logger.warn(`Skipping expiry release for ${resv.referenceId} while Order Service unreachable: ${err?.message}`);
+          continue;
+        }
+      }
 
       await this.releaseStock(resv.referenceId, [
         { productId: resv.productId, quantity: resv.quantity },

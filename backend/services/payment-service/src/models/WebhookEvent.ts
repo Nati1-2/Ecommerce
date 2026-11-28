@@ -1,10 +1,15 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export type WebhookProcessingStatus = 'PROCESSING' | 'PROCESSED' | 'FAILED';
+
 export interface IWebhookEvent extends Document {
   stripeEventId: string;
   eventType: string;
+  status: WebhookProcessingStatus;
   orderId?: string;
-  processedAt: Date;
+  attempts: number;
+  lastError?: string;
+  processedAt?: Date;
 }
 
 const WebhookEventSchema: Schema = new Schema(
@@ -21,17 +26,30 @@ const WebhookEventSchema: Schema = new Schema(
       required: true,
       trim: true,
     },
+    status: {
+      type: String,
+      required: true,
+      enum: ['PROCESSING', 'PROCESSED', 'FAILED'],
+      default: 'PROCESSING',
+      index: true,
+    },
     orderId: {
       type: String,
       trim: true,
     },
+    attempts: {
+      type: Number,
+      default: 1,
+    },
+    lastError: {
+      type: String,
+    },
     processedAt: {
       type: Date,
-      default: Date.now,
     },
   },
   {
-    timestamps: false,
+    timestamps: true,
   }
 );
 

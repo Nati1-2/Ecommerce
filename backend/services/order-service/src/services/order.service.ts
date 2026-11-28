@@ -51,6 +51,9 @@ export class OrderService {
     const { customerId, items, shippingAddress } = payload;
 
     const productServiceUrl = process.env.PRODUCT_SERVICE_URL;
+    if (process.env.NODE_ENV === 'production' && !productServiceUrl) {
+      throw new Error('PRODUCT_SERVICE_URL is required in production to verify authoritative product prices');
+    }
     const processedItems = await Promise.all(
       items.map(async (item) => {
         let authoritativePrice = item.price;
