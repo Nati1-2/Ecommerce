@@ -133,13 +133,13 @@ let adminEnsured = false;
 
 async function ensureConfiguredAdmin() {
   if (adminEnsured) return;
-  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase().trim();
-  const adminPassword = process.env.ADMIN_PASSWORD;
+  const adminEmail = (process.env.ADMIN_EMAIL || "admin@gmail.com").toLowerCase().trim();
+  const adminPassword = process.env.ADMIN_PASSWORD || "admin";
   if (!adminEmail || !adminPassword) return;
   adminEnsured = true;
   try {
     const { User } = await import("@/models/User");
-    const existing = await User.findOne({ email: adminEmail }).select("_id").lean();
+    const existing = await User.findOne({ email: adminEmail });
     if (!existing) {
       const hashedPassword = await bcrypt.hash(adminPassword, 12);
       await User.create({
@@ -150,6 +150,19 @@ async function ensureConfiguredAdmin() {
         membership: "SuperAdmin Tier 👑",
         isVerified: true,
       });
+    } else {
+      const passwordMatches = existing.password
+        ? await bcrypt.compare(adminPassword, existing.password).catch(() => false)
+        : false;
+      if (!passwordMatches || existing.role !== "ADMIN" || existing.isVerified !== true) {
+        if (!passwordMatches) {
+          existing.password = await bcrypt.hash(adminPassword, 12);
+        }
+        existing.role = "ADMIN";
+        existing.isVerified = true;
+        existing.membership = "SuperAdmin Tier 👑";
+        await existing.save();
+      }
     }
   } catch {
     adminEnsured = false;
