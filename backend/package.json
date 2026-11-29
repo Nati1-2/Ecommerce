@@ -23,8 +23,8 @@
     "dev:notification": "npm run dev --workspace=services/notification-service",
     "dev:cart": "npm run dev --workspace=services/cart-service",
     "dev:analytics": "npm run dev --workspace=services/analytics-service",
-    "docker:up": "docker-compose -f docker/docker-compose.yml up -d",
-    "docker:down": "docker-compose -f docker/docker-compose.yml down"
+    "docker:up": "docker compose -f ../docker-compose.yml up -d",
+    "docker:down": "docker compose -f ../docker-compose.yml down"
   },
   "engines": {
     "node": ">=20.0.0"

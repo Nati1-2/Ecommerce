@@ -11,6 +11,9 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 8000;
 
+// Trust first reverse proxy (Nginx / Render / Cloudflare) so rate-limiters see real client IPs
+app.set('trust proxy', 1);
+
 // ── Security & Middleware ──────────────────────────────────────────────────
 app.use(helmet());
 
@@ -116,7 +119,7 @@ const VENDOR_SERVICE_URL = process.env.VENDOR_SERVICE_URL || 'http://localhost:8
 
 const proxyOptions = {
   proxyReqPathResolver: (req: express.Request) => req.originalUrl,
-  proxyReqBodyDecorator: (bodyContent: any, srcReq: express.Request) => {
+  proxyReqBodyDecorator: (bodyContent: Buffer | string, srcReq: express.Request) => {
     if (srcReq.body && Object.keys(srcReq.body).length > 0 && !srcReq.originalUrl.includes('/webhook')) {
       return JSON.stringify(srcReq.body);
     }
