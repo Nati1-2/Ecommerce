@@ -38,6 +38,8 @@ describe('Payment Service Integration Tests', () => {
   let app: any;
   let request: any;
   let Payment: any;
+  let WebhookEvent: any;
+  let StripeService: any;
 
   beforeAll(async () => {
     try {
@@ -64,6 +66,12 @@ describe('Payment Service Integration Tests', () => {
 
       const paymentMod = await import('../models/Payment.js');
       Payment = paymentMod.Payment;
+
+      const webhookEventMod = await import('../models/WebhookEvent.js');
+      WebhookEvent = webhookEventMod.WebhookEvent;
+
+      const stripeMod = await import('../services/stripe.service.js');
+      StripeService = stripeMod.StripeService;
     } catch (err) {
       console.error('Error in beforeAll:', err);
       throw err;
@@ -146,32 +154,51 @@ describe('Payment Service Integration Tests', () => {
         paymentId: 'PAY-20260726-9001',
         orderId: 'ORD-20260726-1001',
         customerId: 'user-cust-123',
+        userId: 'user-cust-123',
         amount: 250,
-        provider: 'MOCK',
-        status: 'PENDING',
-        save: jest.fn().mockImplementation(function(this: any) {
-          this.status = 'COMPLETED';
-          return Promise.resolve(this);
-        })
+        currency: 'USD',
+        provider: 'STRIPE',
+        status: 'PENDING'
       };
 
+      jest.spyOn(StripeService, 'constructWebhookEvent').mockReturnValue({
+        id: 'evt_test_1',
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            id: 'cs_test_1',
+            client_reference_id: 'ORD-20260726-1001',
+            payment_intent: 'pi_test_1',
+            amount_total: 25000,
+            currency: 'usd',
+            metadata: {
+              orderId: 'ORD-20260726-1001',
+              userId: 'user-cust-123'
+            }
+          }
+        }
+      });
+
+      jest.spyOn(WebhookEvent, 'findOne').mockResolvedValue(null);
+      jest.spyOn(WebhookEvent, 'create').mockResolvedValue({} as any);
+      jest.spyOn(WebhookEvent, 'findOneAndUpdate').mockResolvedValue({} as any);
       jest.spyOn(Payment, 'findOne').mockResolvedValue(mockPayment as any);
-
-      const webhookPayload = {
-        event: 'charge.succeeded',
-        transactionId: 'txn_mock_12345',
-        orderId: 'ORD-20260726-1001',
-        status: 'COMPLETED'
-      };
+      jest.spyOn(Payment, 'findOneAndUpdate').mockResolvedValue({
+        ...mockPayment,
+        status: 'COMPLETED',
+        transactionId: 'pi_test_1'
+      } as any);
 
       const res = await request(app)
         .post('/api/v1/payments/webhook')
-        .send(webhookPayload)
+        .set('stripe-signature', 'sig_test_123')
+        .send({ id: 'evt_test_1', type: 'checkout.session.completed' })
         .expect(200);
 
       expect(res.body.success).toBe(true);
       expect(res.body.data.status).toBe('COMPLETED');
-      expect(mockPayment.save).toHaveBeenCalled();
+      expect(Payment.findOneAndUpdate).toHaveBeenCalled();
+      expect(WebhookEvent.findOneAndUpdate).toHaveBeenCalled();
     });
   });
 
@@ -180,14 +207,17 @@ describe('Payment Service Integration Tests', () => {
       const mockCompletedPayment = {
         paymentId: 'PAY-20260726-9001',
         orderId: 'ORD-20260726-1001',
-        status: 'COMPLETED',
-        save: jest.fn().mockImplementation(function(this: any) {
-          this.status = 'REFUNDED';
-          return Promise.resolve(this);
-        })
+        provider: 'MOCK',
+        amount: 250,
+        status: 'COMPLETED'
       };
 
       jest.spyOn(Payment, 'findOne').mockResolvedValue(mockCompletedPayment as any);
+      jest.spyOn(Payment, 'findOneAndUpdate').mockResolvedValue({
+        ...mockCompletedPayment,
+        status: 'REFUNDED',
+        refundReason: 'Customer requested return'
+      } as any);
 
       const payload = {
         reason: 'Customer requested return'
@@ -201,7 +231,7 @@ describe('Payment Service Integration Tests', () => {
 
       expect(res.body.success).toBe(true);
       expect(res.body.data.status).toBe('REFUNDED');
-      expect(mockCompletedPayment.save).toHaveBeenCalled();
+      expect(Payment.findOneAndUpdate).toHaveBeenCalled();
     });
   });
 });

@@ -6,6 +6,7 @@ jest.unstable_mockModule('ioredis', () => {
     ping: async () => 'PONG',
     set: async () => 'OK',
     del: async () => 1,
+    eval: async () => 1,
     on: jest.fn((event: string, cb: Function) => {
       if (event === 'connect') cb();
     }),
@@ -65,6 +66,7 @@ describe('Inventory Service Integration Tests', () => {
         ping: async () => 'PONG',
         set: async () => 'OK',
         del: async () => 1,
+        eval: async () => 1,
         on: (event: string, cb: Function) => {
           if (event === 'connect') cb();
         },
@@ -175,6 +177,12 @@ describe('Inventory Service Integration Tests', () => {
         })
       };
       jest.spyOn(InventoryItem, 'findOne').mockResolvedValue(mockItem as any);
+      jest.spyOn(InventoryItem, 'findOneAndUpdate').mockResolvedValue({
+        ...mockItem,
+        totalStock: 60,
+        availableStock: 60,
+        warehouseLocation: 'WH-A1'
+      } as any);
       jest.spyOn(StockMovement, 'create').mockResolvedValue({} as any);
 
       const payload = {
@@ -218,14 +226,15 @@ describe('Inventory Service Integration Tests', () => {
         totalStock: 10,
         reservedStock: 0,
         availableStock: 10,
-        lowStockThreshold: 2,
-        save: jest.fn().mockImplementation(function(this: any) {
-          this.reservedStock += 4;
-          this.availableStock -= 4;
-          return Promise.resolve(this);
-        })
+        lowStockThreshold: 2
       };
+      jest.spyOn(StockMovement, 'findOne').mockResolvedValue(null);
       jest.spyOn(InventoryItem, 'findOne').mockResolvedValue(mockItem as any);
+      jest.spyOn(InventoryItem, 'findOneAndUpdate').mockResolvedValue({
+        ...mockItem,
+        reservedStock: 4,
+        availableStock: 6
+      } as any);
       jest.spyOn(StockMovement, 'create').mockResolvedValue({} as any);
 
       const payload = {
@@ -235,12 +244,12 @@ describe('Inventory Service Integration Tests', () => {
 
       const res = await request(app)
         .post('/api/v1/inventory/reserve')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Authorization', `Bearer ${adminToken}`)
         .send(payload)
         .expect(200);
 
       expect(res.body.success).toBe(true);
-      expect(mockItem.save).toHaveBeenCalled();
+      expect(InventoryItem.findOneAndUpdate).toHaveBeenCalled();
       expect(StockMovement.create).toHaveBeenCalled();
     });
 
@@ -250,10 +259,11 @@ describe('Inventory Service Integration Tests', () => {
         totalStock: 10,
         reservedStock: 0,
         availableStock: 10,
-        lowStockThreshold: 2,
-        save: jest.fn().mockImplementation(function(this: any) { return Promise.resolve(this); })
+        lowStockThreshold: 2
       };
+      jest.spyOn(StockMovement, 'findOne').mockResolvedValue(null);
       jest.spyOn(InventoryItem, 'findOne').mockResolvedValue(mockItem as any);
+      jest.spyOn(InventoryItem, 'findOneAndUpdate').mockResolvedValue(null);
       jest.spyOn(StockMovement, 'create').mockResolvedValue({} as any);
 
       const payload = {
@@ -263,7 +273,7 @@ describe('Inventory Service Integration Tests', () => {
 
       const res = await request(app)
         .post('/api/v1/inventory/reserve')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Authorization', `Bearer ${adminToken}`)
         .send(payload)
         .expect(500); // Insufficient stock throws error
 
@@ -278,14 +288,14 @@ describe('Inventory Service Integration Tests', () => {
         productId: testProductId,
         totalStock: 10,
         reservedStock: 5,
-        availableStock: 5,
-        save: jest.fn().mockImplementation(function(this: any) {
-          this.reservedStock -= 3;
-          this.availableStock += 3;
-          return Promise.resolve(this);
-        })
+        availableStock: 5
       };
       jest.spyOn(InventoryItem, 'findOne').mockResolvedValue(mockItem as any);
+      jest.spyOn(InventoryItem, 'findOneAndUpdate').mockResolvedValue({
+        ...mockItem,
+        reservedStock: 2,
+        availableStock: 8
+      } as any);
       jest.spyOn(StockMovement, 'create').mockResolvedValue({} as any);
 
       const payload = {
@@ -295,12 +305,12 @@ describe('Inventory Service Integration Tests', () => {
 
       const res = await request(app)
         .post('/api/v1/inventory/release')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Authorization', `Bearer ${adminToken}`)
         .send(payload)
         .expect(200);
 
       expect(res.body.success).toBe(true);
-      expect(mockItem.save).toHaveBeenCalled();
+      expect(InventoryItem.findOneAndUpdate).toHaveBeenCalled();
     });
   });
 
@@ -311,15 +321,16 @@ describe('Inventory Service Integration Tests', () => {
         totalStock: 10,
         reservedStock: 4,
         availableStock: 6,
-        lowStockThreshold: 1,
-        save: jest.fn().mockImplementation(function(this: any) {
-          this.totalStock -= 4;
-          this.reservedStock -= 4;
-          this.availableStock = this.totalStock - this.reservedStock;
-          return Promise.resolve(this);
-        })
+        lowStockThreshold: 1
       };
+      jest.spyOn(StockMovement, 'findOne').mockResolvedValue(null);
       jest.spyOn(InventoryItem, 'findOne').mockResolvedValue(mockItem as any);
+      jest.spyOn(InventoryItem, 'findOneAndUpdate').mockResolvedValue({
+        ...mockItem,
+        totalStock: 6,
+        reservedStock: 0,
+        availableStock: 6
+      } as any);
       jest.spyOn(StockMovement, 'create').mockResolvedValue({} as any);
 
       const payload = {
@@ -329,12 +340,12 @@ describe('Inventory Service Integration Tests', () => {
 
       const res = await request(app)
         .post('/api/v1/inventory/deduct')
-        .set('Authorization', `Bearer ${token}`)
+        .set('Authorization', `Bearer ${adminToken}`)
         .send(payload)
         .expect(200);
 
       expect(res.body.success).toBe(true);
-      expect(mockItem.save).toHaveBeenCalled();
+      expect(InventoryItem.findOneAndUpdate).toHaveBeenCalled();
     });
   });
 

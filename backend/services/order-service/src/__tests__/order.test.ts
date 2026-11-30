@@ -208,6 +208,7 @@ describe('Order Service Integration Tests', () => {
       const mockOrder = {
         orderId: 'ORD-100',
         status: 'PAID',
+        items: [{ productId: 'prod-1', vendorId: 'vendor-456', quantity: 1 }],
         tracking: undefined,
         save: jest.fn().mockImplementation(function(this: any) {
           this.status = 'SHIPPED';
