@@ -47,11 +47,11 @@ export default function Hero() {
         <div className="absolute bottom-0 right-1/3 w-[200px] sm:w-[300px] h-[200px] sm:h-[300px] max-w-full bg-orange-500/4 rounded-full blur-3xl" />
       </div>
 
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-16 lg:pt-14 lg:pb-24">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
+      <div className="relative max-w-7xl mx-auto px-3 sm:px-6 pt-6 pb-12 sm:pt-10 sm:pb-16 lg:pt-14 lg:pb-24">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-16 items-center">
 
           {/* ── LEFT COLUMN ─────────────────────────────────────────── */}
-          <div className="flex flex-col gap-7">
+          <div className="flex flex-col gap-5 sm:gap-7">
 
             {/* Pill badge */}
             <motion.div
@@ -101,7 +101,7 @@ export default function Hero() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.22 }}
-              className="text-lg text-gray-500 max-w-[460px] leading-relaxed"
+              className="text-base sm:text-lg text-gray-500 max-w-[460px] leading-relaxed"
             >
               Discover premium products from the world's top brands — fast delivery, secure payment, and hassle-free returns.
             </motion.p>
@@ -133,16 +133,16 @@ export default function Hero() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.6, delay: 0.5 }}
-              className="flex flex-wrap gap-5 pt-1"
+              className="flex flex-wrap gap-3 sm:gap-5 pt-1"
             >
               {[
                 { icon: Truck, text: "Free Shipping $50+" },
                 { icon: ShieldCheck, text: "Secure Payment" },
                 { icon: Star, text: "4.9 / 5 Rating" },
               ].map(({ icon: Icon, text }) => (
-                <div key={text} className="flex items-center gap-2 text-gray-500">
-                  <Icon className="w-4 h-4 text-[#007BFF]" />
-                  <span className="text-sm font-medium">{text}</span>
+                <div key={text} className="flex items-center gap-1.5 sm:gap-2 text-gray-500">
+                  <Icon className="w-4 h-4 text-[#007BFF] shrink-0" />
+                  <span className="text-xs sm:text-sm font-medium">{text}</span>
                 </div>
               ))}
             </motion.div>
@@ -174,7 +174,7 @@ export default function Hero() {
                         e.currentTarget.src = SAFE_FALLBACK_SVG;
                         setImgSrc(SAFE_FALLBACK_SVG);
                       }}
-                      className="w-full h-[280px] sm:h-[320px] object-contain object-center p-6 bg-white hover:scale-105 transition-transform duration-500 cursor-pointer pointer-events-none"
+                      className="w-full h-[220px] min-[360px]:h-[260px] sm:h-[320px] object-contain object-center p-4 sm:p-6 bg-white hover:scale-105 transition-transform duration-500 cursor-pointer pointer-events-none"
                     />
                   </Link>
 

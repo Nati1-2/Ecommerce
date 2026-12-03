@@ -61,7 +61,7 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
       transition={{ duration: 0.4, delay: index * 0.06 }}
-      className="group relative bg-white rounded-2xl overflow-hidden border border-gray-100 hover:border-[#007BFF]/30 hover:shadow-xl hover:shadow-blue-500/10 transition-all duration-300 flex flex-col h-full"
+      className="group relative bg-white dark:bg-slate-900 rounded-2xl overflow-hidden border border-gray-100 dark:border-slate-800 hover:border-[#007BFF]/30 hover:shadow-xl hover:shadow-blue-500/10 transition-all duration-300 flex flex-col h-full"
     >
       {/* Image */}
       <div className="relative overflow-hidden bg-gray-50 aspect-square shrink-0">
@@ -122,10 +122,10 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
               }
             }}
             className={cn(
-              "w-9 h-9 rounded-xl flex items-center justify-center shadow-md transition-all duration-200 cursor-pointer",
+              "w-10 h-10 rounded-xl flex items-center justify-center shadow-md transition-all duration-200 cursor-pointer",
               wishlisted
                 ? "bg-rose-500 text-white"
-                : "bg-white/90 backdrop-blur-md text-gray-700 hover:bg-rose-500 hover:text-white"
+                : "bg-white/90 dark:bg-slate-900/90 backdrop-blur-md text-gray-700 dark:text-slate-200 hover:bg-rose-500 hover:text-white"
             )}
             title="Wishlist"
           >
@@ -134,7 +134,7 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
 
           <Link
             href={`/products/${product.id}`}
-            className="w-9 h-9 bg-white/90 backdrop-blur-md rounded-xl flex items-center justify-center text-gray-700 hover:bg-[#007BFF] hover:text-white shadow-md transition-all duration-200"
+            className="w-10 h-10 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md rounded-xl flex items-center justify-center text-gray-700 dark:text-slate-200 hover:bg-[#007BFF] hover:text-white shadow-md transition-all duration-200"
             title="Quick View"
           >
             <Eye className="w-4 h-4" />
@@ -159,15 +159,15 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
           </div>
 
           <Link href={`/products/${product.id}`}>
-            <h3 className="font-bold text-sm text-gray-900 line-clamp-2 hover:text-[#007BFF] transition-colors leading-snug">
+            <h3 className="font-bold text-sm text-gray-900 dark:text-white line-clamp-2 hover:text-[#007BFF] transition-colors leading-snug">
               {product.name}
             </h3>
           </Link>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-gray-100 mt-auto">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-gray-100 dark:border-slate-800 mt-auto">
           <div className="flex items-baseline gap-1 flex-wrap">
-            <span className="text-sm sm:text-base font-black text-gray-900">{formatPrice(product.price)}</span>
+            <span className="text-sm sm:text-base font-black text-gray-900 dark:text-white">{formatPrice(product.price)}</span>
             {product.originalPrice && product.originalPrice > product.price && (
               <span className="text-[10px] sm:text-xs text-gray-400 line-through font-medium">
                 {formatPrice(product.originalPrice)}
@@ -178,7 +178,7 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
           <button
             onClick={handleAddToCart}
             className={cn(
-              "shrink-0 py-1.5 px-2.5 sm:py-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-all duration-200 shadow-sm cursor-pointer",
+              "shrink-0 min-h-[38px] sm:min-h-[40px] py-1.5 px-2.5 sm:py-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-all duration-200 shadow-sm cursor-pointer",
               addedToCart
                 ? "bg-green-500 text-white"
                 : "bg-[#007BFF] text-white hover:bg-blue-600 shadow-blue-500/20"
@@ -231,7 +231,7 @@ export function ProductGridSection({
           </Link>
         </motion.div>
 
-        <div className="grid grid-cols-1 min-[400px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
           {products.slice(0, 8).map((product, index) => (
             <ProductCard key={product.id} product={product} index={index} />
           ))}
