@@ -52,8 +52,9 @@ export async function GET(req: NextRequest) {
       success: true,
       notifications: mapped,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to fetch notifications" }, { status: 500 });
+  } catch (error) {
+    console.error("[Notifications GET] Error:", error);
+    return NextResponse.json({ error: "Failed to fetch notifications" }, { status: 500 });
   }
 }
 
@@ -80,15 +81,19 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ success: true, message: "All notifications marked as read" });
     }
 
-    if (notifId) {
-      await Notification.findByIdAndUpdate(notifId, { $set: { read: true } });
+    if (typeof notifId === "string" && notifId.trim()) {
+      await Notification.findOneAndUpdate(
+        { _id: notifId.trim(), recipientId: { $in: recipients } },
+        { $set: { read: true } }
+      );
     }
 
     return NextResponse.json({
       success: true,
       message: `Notification updated successfully`,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to update notification" }, { status: 500 });
+  } catch (error) {
+    console.error("[Notifications PUT] Error:", error);
+    return NextResponse.json({ error: "Failed to update notification" }, { status: 500 });
   }
 }

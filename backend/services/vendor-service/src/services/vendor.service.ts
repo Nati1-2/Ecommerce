@@ -57,7 +57,9 @@ export class VendorService {
    * Retrieves vendor profile by vendorId
    */
   static async getVendorById(vendorId: string): Promise<IVendor> {
-    const vendor = await Vendor.findById(vendorId);
+    const vendor = await Vendor.findById(vendorId).select(
+      'businessName storeName description logo banner rating totalReviews isVerified createdAt'
+    );
     if (!vendor) {
       throw new Error('Vendor not found.');
     }

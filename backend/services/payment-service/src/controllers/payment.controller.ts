@@ -16,9 +16,16 @@ export class PaymentController {
         return;
       }
 
-      const { orderId, amount, currency, successUrl, cancelUrl } = req.body;
-      if (!orderId) {
-        res.status(400).json({ success: false, message: 'orderId is required' });
+      const { orderId, amount, currency, successUrl, cancelUrl } = req.body ?? {};
+      if (typeof orderId !== 'string' || !orderId.trim()) {
+        res.status(400).json({ success: false, message: 'orderId must be a non-empty string' });
+        return;
+      }
+      if (
+        (successUrl !== undefined && typeof successUrl !== 'string') ||
+        (cancelUrl !== undefined && typeof cancelUrl !== 'string')
+      ) {
+        res.status(400).json({ success: false, message: 'successUrl and cancelUrl must be strings' });
         return;
       }
 
@@ -254,9 +261,16 @@ export class PaymentController {
         return;
       }
 
-      const { orderId, paymentIntentId, sessionId } = req.body;
-      if (!orderId) {
-        res.status(400).json({ success: false, message: 'orderId is required' });
+      const { orderId, paymentIntentId, sessionId } = req.body ?? {};
+      if (typeof orderId !== 'string' || !orderId.trim()) {
+        res.status(400).json({ success: false, message: 'orderId must be a non-empty string' });
+        return;
+      }
+      if (
+        (paymentIntentId !== undefined && typeof paymentIntentId !== 'string') ||
+        (sessionId !== undefined && typeof sessionId !== 'string')
+      ) {
+        res.status(400).json({ success: false, message: 'paymentIntentId and sessionId must be strings' });
         return;
       }
 
@@ -294,8 +308,10 @@ export class PaymentController {
   public static async getPaymentByOrderId(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const { orderId } = req.params;
-      const sessionId = req.query.session_id as string | undefined;
-      const paymentIntentId = (req.query.payment_intent || req.query.paymentIntentId) as string | undefined;
+      const rawSessionId = req.query.session_id;
+      const rawPaymentIntentId = req.query.payment_intent || req.query.paymentIntentId;
+      const sessionId = typeof rawSessionId === 'string' ? rawSessionId : undefined;
+      const paymentIntentId = typeof rawPaymentIntentId === 'string' ? rawPaymentIntentId : undefined;
 
       if (!req.user) {
         res.status(401).json({ success: false, message: 'Authentication required' });

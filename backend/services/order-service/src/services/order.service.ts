@@ -257,18 +257,28 @@ export class OrderService {
     }
 
     const prevStatus = order.status;
-    order.status = 'SHIPPED';
-    order.tracking = {
-      carrier,
-      trackingNumber,
-      estimatedDelivery
-    };
+    const updated = await Order.findOneAndUpdate(
+      { orderId, status: prevStatus },
+      {
+        $set: {
+          status: 'SHIPPED',
+          tracking: {
+            carrier,
+            trackingNumber,
+            estimatedDelivery
+          }
+        }
+      },
+      { new: true }
+    );
+    if (!updated) {
+      throw new Error(`Order ${orderId} status changed concurrently during shipping update.`);
+    }
 
-    await order.save();
     logger.info(`Order ${orderId} marked as SHIPPED (Carrier: ${carrier}, Tracking: ${trackingNumber})`);
 
     await publishOrderStatusUpdated(orderId, prevStatus, 'SHIPPED');
-    return order;
+    return updated;
   }
 
   /**
@@ -280,26 +290,31 @@ export class OrderService {
       throw new Error(`Order not found: ${orderId}`);
     }
 
-    if (order.status === 'SHIPPED' || order.status === 'DELIVERED') {
+    if (order.status === 'SHIPPED' || order.status === 'DELIVERED' || order.status === 'CANCELLED') {
       throw new Error(`Cannot cancel order ${orderId} because it has already been ${order.status.toLowerCase()}`);
     }
 
     const prevStatus = order.status;
-    order.status = 'CANCELLED';
-    order.cancelReason = reason;
-    await order.save();
+    const updated = await Order.findOneAndUpdate(
+      { orderId, status: prevStatus },
+      { $set: { status: 'CANCELLED', cancelReason: reason } },
+      { new: true }
+    );
+    if (!updated) {
+      throw new Error(`Order ${orderId} status changed concurrently during cancellation.`);
+    }
 
     logger.info(`Order ${orderId} cancelled. Reason: ${reason}`);
 
     // Emit event to release reserved stock
     await publishOrderCancelled(
       orderId,
-      order.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+      updated.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
       reason
     );
 
     await publishOrderStatusUpdated(orderId, prevStatus, 'CANCELLED');
-    return order;
+    return updated;
   }
 
   /**

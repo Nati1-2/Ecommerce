@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server.js";
 
-const PROTECTED_PREFIXES = ["/admin", "/vendor", "/checkout", "/payment", "/profile", "/account", "/orders"];
+const PROTECTED_PREFIXES = ["/admin", "/vendor", "/checkout", "/payment", "/profile", "/account", "/orders", "/dashboard"];
 
 function getJwtSecret(): string {
   const secret = process.env.JWT_ACCESS_SECRET || (process.env.NODE_ENV === "production" ? "" : "dev_access_secret_only_for_local_testing_min_32_chars");

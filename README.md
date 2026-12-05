@@ -27,11 +27,11 @@
 | Engineering Area | Implementation in This Repository |
 | :--- | :--- |
 | **Distributed Systems** | 10 domain microservices + API Gateway + `@ecom/shared` contracts communicating asynchronously via **RabbitMQ** (`ecommerce_events` topic exchange). |
-| **Concurrency Control** | **Redis Redlock** with unique lock ownership tokens and atomic **Lua script release** (`inventory-service`) to prevent overselling under concurrent checkouts. |
-| **Financial Integrity** | **Server-authoritative pricing** (`OrderService` fetches live prices from `ProductService`), Stripe raw-body webhook signature verification, and `WebhookEvent` idempotency. |
-| **Defense-in-Depth Security** | Dual-token JWT rotation (15m access / 7d refresh), fail-closed revocation checks, Gateway ingress header stripping (`x-user-*`), `trust proxy` rate limiting, and Zod validation. |
+| **Concurrency Control** | **Redis Redlock** with unique lock ownership tokens and atomic **Lua script release** (`inventory-service`) + atomic MongoDB `findOneAndUpdate` transitions (`order-service`) to prevent overselling and state races. |
+| **Financial Integrity** | **Server-authoritative pricing** (`OrderService` fetches live prices from `ProductService`), Stripe raw-body webhook signature verification, underpayment detection, and `WebhookEvent` idempotency. |
+| **Defense-in-Depth Security** | Dual-token JWT rotation (15m access / 7d refresh), fail-closed revocation checks, Gateway ingress `x-user-*` header stripping, CSP with per-request nonces, strict RBAC/IDOR guards, and production fail-closed secret checks across all services. |
 | **Frontend Architecture** | **Next.js 15 App Router** + **React 19** + **Zustand** + **TanStack React Query v5**, mobile-first 320px+ UI, and dynamic code-splitting (`next/dynamic`). |
-| **Quality & DevOps** | Automated unit/integration/security tests (`node --test` + Jest), Playwright E2E, k6 load tests, Terraform IaC, and GitHub Actions CI/CD & security pipelines. |
+| **Quality & DevOps** | 50+ automated unit/integration/security tests (`node --test` + Jest), Playwright E2E, k6 load tests, Terraform IaC, and GitHub Actions CI/CD & security pipelines. |
 
 ---
 
@@ -168,9 +168,24 @@ sequenceDiagram
 
 ### 2. Security & Integrity Controls
 - **Zero-Trust Ingress (`backend/api-gateway/src/index.ts`)**: Strips any client-supplied `x-user-id`, `x-user-email`, and `x-user-role` headers on ingress before verifying the JWT and injecting trusted identity headers.
-- **Tiered Rate Limiting**: Global ingress limiter (100 req / 15m per IP) + strict auth limiter (10 req / 15m per IP on `/api/v1/auth/login` and `/register`) with `app.set('trust proxy', 1)` for accurate client IP detection behind reverse proxies.
-- **Fail-Closed Token Verification**: Revocation checks fail closed when the revocation store is unavailable, preventing revoked or cross-instance invalidated tokens from being accepted.
+- **Tiered Rate Limiting & CORS**: Global ingress limiter (100 req / 15m per IP) + strict auth limiter (10 req / 15m per IP on `/api/v1/auth/login` and `/register`) with `app.set('trust proxy', 1)` and `ALLOWED_ORIGINS` whitelisting.
+- **Fail-Closed Token & Secret Enforcement**: Revocation checks fail closed when the revocation store is unavailable; all backend microservices and Next.js edge/server routes fail closed in production if `JWT_ACCESS_SECRET` / `JWT_SECRET` (< 32 chars) or `CRON_SECRET` is missing.
+- **Edge & API Route Hardening**: Per-request cryptographic CSP nonces (`frontend/src/middleware.ts`), `HttpOnly` session cookies, timing-safe secret comparisons (`crypto.timingSafeEqual`), open-redirect prevention on login, current-password verification on password updates, and strict `ADMIN` / owner scoping on activity telemetry, metrics, reviews, and notifications.
 - **Server-Authoritative Pricing & Webhook Idempotency**: `OrderService` ignores client-supplied item prices and totals, recomputing subtotals, shipping, and tax from `ProductService`. `PaymentService` persists `stripeEventId` in `WebhookEvent` (`PROCESSING` / `PROCESSED` / `FAILED`) to guarantee idempotent processing and safe retries.
+
+### 3. API Gateway Surface Overview
+| Domain | Base Route | Key Capabilities |
+| :--- | :--- | :--- |
+| **Auth** | `/api/v1/auth` | Register, login, refresh token rotation, logout, password reset |
+| **Users** | `/api/v1/users` | Profile CRUD, address book, password & session security |
+| **Products** | `/api/v1/products` | Faceted catalog search, categories, variant matrices, reviews |
+| **Vendors** | `/api/v1/vendors` | Seller onboarding, KYC status, storefront profiles, admin moderation |
+| **Cart** | `/api/v1/cart` | Redis-backed cart sessions and guest-to-user cart merge |
+| **Orders** | `/api/v1/orders` | Authoritative checkout, order lifecycle, tracking, cancellations |
+| **Payments** | `/api/v1/payments` | Stripe PaymentIntents, Checkout Sessions, raw-body webhooks, refunds |
+| **Inventory** | `/api/v1/inventory` | Stock lookup, Redlock reservations, vendor replenishment |
+| **Analytics** | `/api/v1/analytics` | Admin platform GMV/revenue telemetry & vendor-scoped metrics |
+| **Notifications** | `/api/v1/notifications` | Real-time Socket.IO alerts and owner-scoped read-state updates |
 
 ---
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
+import { requireAdmin } from "@/lib/authHelper";
 import {
   UserClickEvent,
   UserActivityStats,
@@ -359,12 +360,17 @@ function getClicksStore(): UserClickEvent[] {
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAdmin(req);
+  if ("error" in auth) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
   const { searchParams } = new URL(req.url);
   const searchQuery = (searchParams.get("search") || "").toLowerCase().trim();
   const eventTypeFilter = searchParams.get("eventType") || "all";
   const roleFilter = searchParams.get("role") || "all";
-  const page = parseInt(searchParams.get("page") || "1", 10);
-  const limit = parseInt(searchParams.get("limit") || "30", 10);
+  const page = Math.max(parseInt(searchParams.get("page") || "1", 10) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(searchParams.get("limit") || "30", 10) || 30, 1), 100);
 
   const clicks = getClicksStore();
 

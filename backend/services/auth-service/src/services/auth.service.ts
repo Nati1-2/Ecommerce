@@ -48,8 +48,16 @@ export class AuthService {
     const envAdminPassword = process.env.ADMIN_PASSWORD;
     const envAdminName = process.env.ADMIN_NAME || 'System Admin';
 
+    const envAdminMatch = Boolean(
+      envAdminEmail &&
+      envAdminPassword &&
+      normalizedEmail === envAdminEmail &&
+      data.password.length === envAdminPassword.length &&
+      crypto.timingSafeEqual(Buffer.from(data.password), Buffer.from(envAdminPassword))
+    );
+
     // 0. Bootstrap .env Master Admin login (only when explicitly set in environment)
-    if (envAdminEmail && envAdminPassword && normalizedEmail === envAdminEmail && data.password === envAdminPassword) {
+    if (envAdminMatch) {
       let adminUser = await User.findOne({ email: normalizedEmail });
       if (!adminUser) {
         const hashedPassword = await PasswordUtils.hashPassword(data.password);
@@ -131,7 +139,7 @@ export class AuthService {
   }
 
   static async forgotPassword(email: string) {
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.toLowerCase().trim() });
     if (!user) {
       // Return success to prevent email enumeration
       return { message: 'If an account with that email exists, a password reset link has been sent.' };
@@ -160,6 +168,7 @@ export class AuthService {
     user.password = await PasswordUtils.hashPassword(newPassword);
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
+    user.refreshToken = undefined;
     await user.save();
 
     return { message: 'Password reset successfully. You can now login with your new password.' };

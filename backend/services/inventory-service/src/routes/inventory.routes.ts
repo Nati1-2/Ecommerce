@@ -11,8 +11,8 @@ router.get('/:productId', InventoryController.getInventory);
 // Protected routes (require authenticated session)
 router.use(authenticate);
 
-// Low stock items list - Admin & Vendor
-router.get('/admin/low-stock', authorize('ADMIN', 'VENDOR'), InventoryController.getLowStock);
+// Low stock items list - Admin only
+router.get('/admin/low-stock', authorize('ADMIN'), InventoryController.getLowStock);
 
 // Replenish stock - Admin & Vendor
 router.post('/replenish', authorize('ADMIN', 'VENDOR'), InventoryController.replenish);

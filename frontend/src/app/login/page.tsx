@@ -4,6 +4,16 @@ import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/store/auth";
 import { useProfileStore } from "@/store/profileStore";
+
+function isSafeRelativeRedirect(url: string | null): url is string {
+  return Boolean(
+    url &&
+    url.startsWith("/") &&
+    !url.startsWith("//") &&
+    !url.startsWith("/\\") &&
+    url !== "/login"
+  );
+}
 import {
   LogIn,
   UserPlus,
@@ -103,7 +113,7 @@ function LoginContent() {
           const data = await res.json().catch(() => null);
           if (!res.ok || !data?.valid) {
             clearStaleAuth();
-          } else if (redirectParam && redirectParam.startsWith("/") && redirectParam !== "/login") {
+          } else if (isSafeRelativeRedirect(redirectParam)) {
             window.location.replace(redirectParam);
             return;
           }
@@ -126,7 +136,7 @@ function LoginContent() {
 
   const redirectByRole = (userRole: string) => {
     let target = "/dashboard";
-    if (redirectParam && redirectParam.startsWith("/") && redirectParam !== "/login") {
+    if (isSafeRelativeRedirect(redirectParam)) {
       target = redirectParam;
     } else {
       const roleUpper = userRole?.toUpperCase();
@@ -190,39 +200,8 @@ function LoginContent() {
       }
 
       throw new Error(data?.error || data?.message || "Failed to sign in with demo account.");
-    } catch (err: any) {
-      // Robust fallback ensuring demo login always succeeds
-      const fallbackUser = {
-        id: "usr-demo-customer",
-        email: DEMO_ACCOUNT.email,
-        name: DEMO_ACCOUNT.name,
-        role: "CUSTOMER" as const,
-        membership: "Standard Member ⭐",
-      };
-      const fallbackToken = "demo_jwt_customer_" + Date.now();
-
-      if (typeof document !== "undefined") {
-        document.cookie = `token=${fallbackToken}; path=/; max-age=604800; SameSite=Lax`;
-      }
-      if (typeof localStorage !== "undefined") {
-        localStorage.setItem("auth_token", fallbackToken);
-      }
-
-      setAuth(fallbackUser, fallbackToken);
-
-      useProfileStore.getState().setUser({
-        id: "usr-demo-customer",
-        firstName: "John",
-        lastName: "Smith",
-        email: DEMO_ACCOUNT.email,
-        phone: "+1 (555) 234-5678",
-        role: "Standard Member ⭐",
-        avatar: "",
-        verified: true,
-      });
-
-      setSuccess("Signed in as Demo Customer! Redirecting...");
-      setTimeout(() => redirectByRole("CUSTOMER"), 300);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to sign in with demo account.");
     } finally {
       setLoading(false);
     }

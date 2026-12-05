@@ -30,12 +30,12 @@ if (!MONGODB_URI) {
   process.exit(1);
 }
 
-const email = (process.env.ADMIN_EMAIL || 'admin@gmail.com').toLowerCase().trim();
-const plainPassword = process.env.ADMIN_PASSWORD || 'admin';
+const email = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
+const plainPassword = process.env.ADMIN_PASSWORD || '';
 const adminName = process.env.ADMIN_NAME || 'System Administrator';
 
-if (!email || !plainPassword) {
-  console.error('❌ ADMIN_EMAIL and ADMIN_PASSWORD must be configured.');
+if (!email || !plainPassword || plainPassword.length < 8) {
+  console.error('❌ ADMIN_EMAIL and ADMIN_PASSWORD (min 8 chars) must be explicitly configured in .env or environment.');
   process.exit(1);
 }
 

@@ -31,27 +31,33 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const parsedAmount = parseFloat(amount);
-    if (isNaN(parsedAmount) || parsedAmount < 1) {
+    const parsedAmount = Number(amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 1 || parsedAmount > 100000) {
       return NextResponse.json(
-        { success: false, error: "Donation amount must be at least $1.00." },
+        { success: false, error: "Donation amount must be between $1.00 and $100,000.00." },
         { status: 400 }
       );
     }
 
+    const safeDonorEmail = typeof donorEmail === "string" ? donorEmail.toLowerCase().trim().slice(0, 254) : "";
+    const safePayoneerEmail = typeof payoneerEmail === "string" ? payoneerEmail.toLowerCase().trim().slice(0, 254) : "";
+    const safeDonorName = typeof donorName === "string" && donorName.trim() ? donorName.trim().slice(0, 100) : "Generous Supporter";
+    const safeMessage = typeof message === "string" ? message.trim().slice(0, 500) : "";
+    const safeCurrency = typeof currency === "string" && /^[A-Za-z]{3}$/.test(currency.trim()) ? currency.trim().toUpperCase() : "USD";
+
     const referenceId = generateDonationId();
     const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
-    const userAgent = req.headers.get("user-agent") || "";
+    const userAgent = (req.headers.get("user-agent") || "").slice(0, 300);
 
     const donationData = {
       referenceId,
-      donorEmail: donorEmail.toLowerCase().trim(),
-      donorName: (donorName || "Generous Supporter").trim(),
-      payoneerEmail: payoneerEmail.toLowerCase().trim(),
-      amount: parsedAmount,
-      currency: currency.toUpperCase(),
-      message: (message || "").trim(),
-      status: "COMPLETED" as const,
+      donorEmail: safeDonorEmail,
+      donorName: safeDonorName,
+      payoneerEmail: safePayoneerEmail,
+      amount: Math.round(parsedAmount * 100) / 100,
+      currency: safeCurrency,
+      message: safeMessage,
+      status: "PENDING" as const,
       ip: clientIp,
       userAgent,
       createdAt: new Date().toISOString(),
@@ -80,9 +86,10 @@ export async function POST(req: NextRequest) {
         { status: 201 }
       );
     }
-  } catch (err: any) {
+  } catch (err) {
+    console.error("[Donations POST] Error:", err);
     return NextResponse.json(
-      { success: false, error: err.message || "Failed to process donation request." },
+      { success: false, error: "Failed to process donation request." },
       { status: 500 }
     );
   }
@@ -138,9 +145,10 @@ export async function GET(req: NextRequest) {
       totalRaised: 1425.0,
       supporterCount: 48,
     });
-  } catch (err: any) {
+  } catch (err) {
+    console.error("[Donations GET] Error:", err);
     return NextResponse.json(
-      { success: false, error: err.message || "Failed to fetch donations." },
+      { success: false, error: "Failed to fetch donations." },
       { status: 500 }
     );
   }

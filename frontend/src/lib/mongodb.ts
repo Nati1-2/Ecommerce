@@ -133,9 +133,10 @@ let adminEnsured = false;
 
 async function ensureConfiguredAdmin() {
   if (adminEnsured) return;
-  const adminEmail = (process.env.ADMIN_EMAIL || "admin@gmail.com").toLowerCase().trim();
-  const adminPassword = process.env.ADMIN_PASSWORD || "admin";
-  if (!adminEmail || !adminPassword) return;
+  const rawEmail = process.env.ADMIN_EMAIL?.trim();
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (!rawEmail || !adminPassword) return;
+  const adminEmail = rawEmail.toLowerCase();
   adminEnsured = true;
   try {
     const { User } = await import("@/models/User");
@@ -150,7 +151,7 @@ async function ensureConfiguredAdmin() {
         membership: "SuperAdmin Tier 👑",
         isVerified: true,
       });
-    } else {
+    } else if (process.env.NODE_ENV !== "production" || process.env.FORCE_ADMIN_SYNC === "true") {
       const passwordMatches = existing.password
         ? await bcrypt.compare(adminPassword, existing.password).catch(() => false)
         : false;

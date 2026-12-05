@@ -9,9 +9,9 @@ const router = Router();
 router.use(authenticateToken);
 
 // Dashboard routes
-router.get('/overview', requireRole('admin', 'vendor'), AnalyticsController.getOverview);
+router.get('/overview', requireRole('admin'), AnalyticsController.getOverview);
 router.get('/vendor', requireRole('vendor', 'admin'), AnalyticsController.getVendorMetrics);
-router.get('/revenue-chart', requireRole('admin', 'vendor'), AnalyticsController.getRevenueChart);
+router.get('/revenue-chart', requireRole('admin'), AnalyticsController.getRevenueChart);
 
 // Admin detailed logs route
 router.get('/admin/all', requireRole('admin'), AnalyticsController.getAllLogs);

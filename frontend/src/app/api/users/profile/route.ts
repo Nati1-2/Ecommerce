@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import jwt from "jsonwebtoken";
 import { safeFindUserById, safeUpdateUser, connectDB } from "@/lib/mongodb";
-
 import { getUserFromToken } from "@/lib/authHelper";
+
+function getGatewayBaseUrl(): string {
+  return process.env.API_GATEWAY_URL || (process.env.NODE_ENV !== "production" ? "http://localhost:8000" : "");
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -28,35 +30,38 @@ export async function GET(req: NextRequest) {
     const authHeader = req.headers.get("authorization");
     const token = authHeader || req.cookies.get("token")?.value;
 
-    try {
-      const response = await fetch("http://localhost:8000/api/v1/users/profile", {
-        headers: token ? { Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` } : {},
-      });
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data) {
-          const profile = data.data;
-          return NextResponse.json({
-            success: true,
-            user: {
-              id: profile.userId || profile.id || decoded.id,
-              name: profile.name || `${profile.firstName || ""} ${profile.lastName || ""}`.trim() || "",
-              email: profile.email || decoded.email,
-              role: profile.role || decoded.role,
-              avatar: profile.avatar || "",
-              phone: profile.phone || "",
-              address: profile.address || "",
-              membership: profile.membership || "Standard Member ⭐",
-              points: profile.points ?? 120,
-              isVerified: profile.isVerified ?? true,
-              ordersCount,
-              reviewsCount,
-            },
-          });
+    const gatewayUrl = getGatewayBaseUrl();
+    if (gatewayUrl) {
+      try {
+        const response = await fetch(`${gatewayUrl}/api/v1/users/profile`, {
+          headers: token ? { Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` } : {},
+        });
+        if (response.ok) {
+          const data = await response.json();
+          if (data.success && data.data) {
+            const profile = data.data;
+            return NextResponse.json({
+              success: true,
+              user: {
+                id: profile.userId || profile.id || decoded.id,
+                name: profile.name || `${profile.firstName || ""} ${profile.lastName || ""}`.trim() || "",
+                email: profile.email || decoded.email,
+                role: profile.role || decoded.role,
+                avatar: profile.avatar || "",
+                phone: profile.phone || "",
+                address: profile.address || "",
+                membership: profile.membership || "Standard Member ⭐",
+                points: profile.points ?? 120,
+                isVerified: profile.isVerified ?? true,
+                ordersCount,
+                reviewsCount,
+              },
+            });
+          }
         }
+      } catch (err) {
+        console.warn("Backend User Service fetch failed, falling back to local DB:", err);
       }
-    } catch (err) {
-      console.warn("Backend User Service fetch failed, falling back to local DB:", err);
     }
 
     // 2. Fallback to local MongoDB / in-memory database
@@ -101,43 +106,46 @@ export async function PUT(req: NextRequest) {
     const token = authHeader || req.cookies.get("token")?.value;
 
     // 1. Try to update via backend User Service
-    try {
-      const nameParts = (name || "").trim().split(" ");
-      const firstName = nameParts[0] || "";
-      const lastName = nameParts.slice(1).join(" ") || "";
+    const gatewayUrl = getGatewayBaseUrl();
+    if (gatewayUrl) {
+      try {
+        const nameParts = (name || "").trim().split(" ");
+        const firstName = nameParts[0] || "";
+        const lastName = nameParts.slice(1).join(" ") || "";
 
-      const response = await fetch("http://localhost:8000/api/v1/users/profile", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ firstName, lastName, phone, address, avatar }),
-      });
+        const response = await fetch(`${gatewayUrl}/api/v1/users/profile`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ firstName, lastName, phone, address, avatar }),
+        });
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.data) {
-          const profile = data.data;
-          return NextResponse.json({
-            success: true,
-            user: {
-              id: profile.userId || profile.id || decoded.id,
-              name: profile.name || `${profile.firstName || ""} ${profile.lastName || ""}`.trim() || "",
-              email: profile.email || decoded.email,
-              role: profile.role || decoded.role,
-              avatar: profile.avatar || "",
-              phone: profile.phone || "",
-              address: profile.address || "",
-              membership: profile.membership || "Standard Member ⭐",
-              points: profile.points ?? 120,
-              isVerified: profile.isVerified ?? true,
-            },
-          });
+        if (response.ok) {
+          const data = await response.json();
+          if (data.success && data.data) {
+            const profile = data.data;
+            return NextResponse.json({
+              success: true,
+              user: {
+                id: profile.userId || profile.id || decoded.id,
+                name: profile.name || `${profile.firstName || ""} ${profile.lastName || ""}`.trim() || "",
+                email: profile.email || decoded.email,
+                role: profile.role || decoded.role,
+                avatar: profile.avatar || "",
+                phone: profile.phone || "",
+                address: profile.address || "",
+                membership: profile.membership || "Standard Member ⭐",
+                points: profile.points ?? 120,
+                isVerified: profile.isVerified ?? true,
+              },
+            });
+          }
         }
+      } catch (err) {
+        console.warn("Backend User Service update failed, falling back to local DB:", err);
       }
-    } catch (err) {
-      console.warn("Backend User Service update failed, falling back to local DB:", err);
     }
 
     // 2. Fallback to local MongoDB / in-memory database

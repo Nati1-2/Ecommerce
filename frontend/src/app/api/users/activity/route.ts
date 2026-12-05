@@ -132,7 +132,7 @@ export async function GET(req: NextRequest) {
     // Make sure session_id cookie is attached if missing
     if (!currentSessionId && mappedSessions.length > 0) {
       response.cookies.set("session_id", mappedSessions[0].sessionId || mappedSessions[0].id, {
-        httpOnly: false,
+        httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
         maxAge: 60 * 60 * 24 * 30,
@@ -162,7 +162,6 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => ({}));
     const ua = req.headers.get("user-agent") || body.userAgent || "";
-    const clientProvidedIp = body.clientIp;
 
     const parsed = parseUserAgent(ua, {
       model: body.clientModel,
@@ -173,8 +172,8 @@ export async function POST(req: NextRequest) {
       clientOs: body.clientOs,
     });
 
-    const ip = getRealClientIp(req, clientProvidedIp);
-    const location = await resolveGeoLocation(ip, body.clientLocation);
+    const ip = getRealClientIp(req);
+    const location = await resolveGeoLocation(ip);
 
     const sessionId =
       body.sessionId ||
@@ -211,7 +210,7 @@ export async function POST(req: NextRequest) {
 
     // Ensure session_id cookie is saved
     response.cookies.set("session_id", sessionId, {
-      httpOnly: false,
+      httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       maxAge: 60 * 60 * 24 * 30, // 30 days
