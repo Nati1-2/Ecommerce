@@ -9,7 +9,7 @@ function generateDonationId(): string {
 }
 
 // In-memory fallback donations registry when database is offline
-const inMemoryDonations: any[] = [];
+const inMemoryDonations: Array<Record<string, unknown>> = [];
 
 export async function POST(req: NextRequest) {
   try {
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
         },
         { status: 201 }
       );
-    } catch (dbErr) {
+    } catch {
       // In-memory fallback for zero-downtime offline execution
       inMemoryDonations.unshift(donationData);
       return NextResponse.json(
@@ -95,9 +95,9 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
-    let donationsList: any[] = [];
+    let donationsList: Array<Record<string, unknown>> = [];
     try {
       await connectDB();
       donationsList = await Donation.find()

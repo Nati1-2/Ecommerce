@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import jwt from "jsonwebtoken";
 import { safeFindUserById, safeUpdateUser } from "@/lib/mongodb";
-
 import { getUserFromToken } from "@/lib/authHelper";
+
+function sanitizeString(val: unknown, maxLen = 200): string {
+  return typeof val === "string" ? val.trim().slice(0, maxLen) : "";
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,8 +22,9 @@ export async function GET(req: NextRequest) {
       success: true,
       addresses: user.addresses || [],
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to fetch addresses" }, { status: 500 });
+  } catch (error) {
+    console.error("[Addresses GET] Error:", error);
+    return NextResponse.json({ error: "Failed to fetch addresses" }, { status: 500 });
   }
 }
 
@@ -37,19 +40,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const body = await req.json();
-    const { firstName, lastName, street, city, state, postalCode, country, phone, isDefault } = body;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { firstName, lastName, street, city, state, postalCode, country, phone, isDefault } = body as Record<string, unknown>;
+
+    const cleanStreet = sanitizeString(street, 200);
+    const cleanCity = sanitizeString(city, 100);
+    const cleanPostalCode = sanitizeString(postalCode, 30);
+    if (!cleanStreet || !cleanCity || !cleanPostalCode) {
+      return NextResponse.json({ error: "Street, city, and postalCode are required" }, { status: 400 });
+    }
 
     const newAddress = {
       id: `addr_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`,
-      firstName: firstName || "",
-      lastName: lastName || "",
-      street: street || "",
-      city: city || "",
-      state: state || "",
-      postalCode: postalCode || "",
-      country: country || "US",
-      phone: phone || "",
+      firstName: sanitizeString(firstName, 100),
+      lastName: sanitizeString(lastName, 100),
+      street: cleanStreet,
+      city: cleanCity,
+      state: sanitizeString(state, 100),
+      postalCode: cleanPostalCode,
+      country: sanitizeString(country, 60) || "US",
+      phone: sanitizeString(phone, 30),
       isDefault: Boolean(isDefault || (user.addresses || []).length === 0),
     };
 
@@ -67,8 +80,9 @@ export async function POST(req: NextRequest) {
       address: newAddress,
       addresses: updatedAddresses,
     }, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to create address" }, { status: 400 });
+  } catch (error) {
+    console.error("[Addresses POST] Error:", error);
+    return NextResponse.json({ error: "Failed to create address" }, { status: 500 });
   }
 }
 
@@ -84,32 +98,35 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const body = await req.json();
-    const { id, firstName, lastName, street, city, state, postalCode, country, phone, isDefault } = body;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { id, firstName, lastName, street, city, state, postalCode, country, phone, isDefault } = body as Record<string, unknown>;
 
-    if (!id) {
+    if (typeof id !== "string" || !id.trim()) {
       return NextResponse.json({ error: "Address ID required" }, { status: 400 });
     }
 
     let existingAddresses = user.addresses || [];
 
-    if (isDefault) {
-      existingAddresses = existingAddresses.map((a: any) => ({ ...a, isDefault: false }));
+    if (isDefault === true) {
+      existingAddresses = existingAddresses.map((a: Record<string, unknown>) => ({ ...a, isDefault: false }));
     }
 
-    const updatedAddresses = existingAddresses.map((addr: any) => {
+    const updatedAddresses = existingAddresses.map((addr: Record<string, unknown>) => {
       if (addr.id === id) {
         return {
           ...addr,
-          firstName: firstName !== undefined ? firstName : addr.firstName,
-          lastName: lastName !== undefined ? lastName : addr.lastName,
-          street: street !== undefined ? street : addr.street,
-          city: city !== undefined ? city : addr.city,
-          state: state !== undefined ? state : addr.state,
-          postalCode: postalCode !== undefined ? postalCode : addr.postalCode,
-          country: country !== undefined ? country : addr.country,
-          phone: phone !== undefined ? phone : addr.phone,
-          isDefault: isDefault !== undefined ? isDefault : addr.isDefault,
+          firstName: firstName !== undefined ? sanitizeString(firstName, 100) : addr.firstName,
+          lastName: lastName !== undefined ? sanitizeString(lastName, 100) : addr.lastName,
+          street: street !== undefined ? sanitizeString(street, 200) : addr.street,
+          city: city !== undefined ? sanitizeString(city, 100) : addr.city,
+          state: state !== undefined ? sanitizeString(state, 100) : addr.state,
+          postalCode: postalCode !== undefined ? sanitizeString(postalCode, 30) : addr.postalCode,
+          country: country !== undefined ? sanitizeString(country, 60) : addr.country,
+          phone: phone !== undefined ? sanitizeString(phone, 30) : addr.phone,
+          isDefault: isDefault !== undefined ? Boolean(isDefault) : addr.isDefault,
         };
       }
       return addr;
@@ -121,8 +138,9 @@ export async function PUT(req: NextRequest) {
       success: true,
       addresses: updatedAddresses,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to update address" }, { status: 500 });
+  } catch (error) {
+    console.error("[Addresses PUT] Error:", error);
+    return NextResponse.json({ error: "Failed to update address" }, { status: 500 });
   }
 }
 
@@ -152,7 +170,8 @@ export async function DELETE(req: NextRequest) {
       success: true,
       addresses: updatedAddresses,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to delete address" }, { status: 500 });
+  } catch (error) {
+    console.error("[Addresses DELETE] Error:", error);
+    return NextResponse.json({ error: "Failed to delete address" }, { status: 500 });
   }
 }

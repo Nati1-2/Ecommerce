@@ -3,15 +3,16 @@ import { ZodError } from 'zod';
 import { logger } from '../utils/logger.js';
 
 export const errorHandler = (
-  err: any,
-  req: Request,
+  err: unknown,
+  _req: Request,
   res: Response,
-  next: NextFunction
+  _next: NextFunction
 ): void => {
+  const errorObj = err as { message?: string; stack?: string; name?: string; path?: string; statusCode?: number };
   logger.error('Error caught in middleware:', {
-    message: err.message,
-    stack: err.stack,
-    name: err.name
+    message: errorObj?.message,
+    stack: errorObj?.stack,
+    name: errorObj?.name
   });
 
   if (err instanceof ZodError) {
@@ -27,26 +28,27 @@ export const errorHandler = (
   }
 
   // Handle mongoose validation/cast errors
-  if (err.name === 'ValidationError') {
+  if (errorObj?.name === 'ValidationError') {
     res.status(400).json({
       success: false,
-      message: err.message
+      message: errorObj.message || 'Validation failed'
     });
     return;
   }
 
-  if (err.name === 'CastError') {
+  if (errorObj?.name === 'CastError') {
     res.status(400).json({
       success: false,
-      message: `Invalid format for field ${err.path}`
+      message: `Invalid format for field ${errorObj.path || 'parameter'}`
     });
     return;
   }
 
   // Fallback to 500
-  const status = err.statusCode || 500;
+  const status = errorObj?.statusCode || 500;
+  const isProd = process.env.NODE_ENV === 'production';
   res.status(status).json({
     success: false,
-    message: err.message || 'Internal Server Error'
+    message: status >= 500 && isProd ? 'Internal Server Error' : (errorObj?.message || 'Internal Server Error')
   });
 };

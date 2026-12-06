@@ -3,10 +3,10 @@ import { ZodError } from 'zod';
 import { logger } from '../utils/logger.js';
 
 export const errorHandler = (
-  err: any,
-  req: Request,
+  err: unknown,
+  _req: Request,
   res: Response,
-  next: NextFunction
+  _next: NextFunction
 ): void => {
   logger.error('Error caught in Payment Service middleware:', err);
 
@@ -19,8 +19,13 @@ export const errorHandler = (
     return;
   }
 
-  const statusCode = err.statusCode || err.status || 500;
-  const message = err.message || 'Internal Server Error';
+  const errorObj = err as { statusCode?: number; status?: number; message?: string };
+  const statusCode = errorObj?.statusCode || errorObj?.status || 500;
+  const isProd = process.env.NODE_ENV === 'production';
+  const message =
+    statusCode >= 500 && isProd
+      ? 'Internal Server Error'
+      : errorObj?.message || 'Internal Server Error';
 
   res.status(statusCode).json({
     success: false,

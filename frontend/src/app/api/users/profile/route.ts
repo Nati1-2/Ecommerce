@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
         reviewsCount,
       },
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json({ error: "Failed to fetch user profile" }, { status: 500 });
   }
 }
@@ -149,7 +149,7 @@ export async function PUT(req: NextRequest) {
     }
 
     // 2. Fallback to local MongoDB / in-memory database
-    const updateFields: any = {};
+    const updateFields: Record<string, string> = {};
     if (name !== undefined) updateFields.name = name;
     if (phone !== undefined) updateFields.phone = phone;
     if (address !== undefined) updateFields.address = address;
@@ -176,7 +176,7 @@ export async function PUT(req: NextRequest) {
         isVerified: updatedUser.isVerified ?? true,
       },
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json({ error: "Failed to update user profile" }, { status: 500 });
   }
 }
