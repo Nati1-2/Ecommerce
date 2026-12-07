@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import jwt from "jsonwebtoken";
 import { safeFindUserById, safeUpdateUser } from "@/lib/mongodb";
-
 import { getUserFromToken } from "@/lib/authHelper";
 
 export async function GET(req: NextRequest) {
@@ -20,8 +18,9 @@ export async function GET(req: NextRequest) {
       success: true,
       wishlist: user.wishlist || [],
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to fetch wishlist" }, { status: 500 });
+  } catch (error) {
+    console.error("[Wishlist GET] Error:", error);
+    return NextResponse.json({ error: "Failed to fetch wishlist" }, { status: 500 });
   }
 }
 
@@ -37,27 +36,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const body = await req.json();
-    const { id, name, price, originalPrice, image, category, rating, inStock } = body;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { id, name, price, originalPrice, image, category, rating, inStock } = body as Record<string, unknown>;
 
-    if (!id || !name || price === undefined) {
-      return NextResponse.json({ error: "Product id, name, and price are required" }, { status: 400 });
+    const numericPrice = Number(price);
+    if (typeof id !== "string" || !id.trim() || typeof name !== "string" || !name.trim() || !Number.isFinite(numericPrice) || numericPrice < 0) {
+      return NextResponse.json({ error: "Valid product id, name, and non-negative price are required" }, { status: 400 });
     }
 
+    const cleanId = id.trim().slice(0, 128);
     const existingWishlist = user.wishlist || [];
-    if (existingWishlist.some((item: any) => item.id === id)) {
+    if (existingWishlist.some((item: Record<string, unknown>) => item.id === cleanId)) {
       return NextResponse.json({ success: true, wishlist: existingWishlist });
     }
 
     const newItem = {
-      id,
-      name,
-      price,
-      originalPrice,
-      image: image || "/iphone17.png",
-      category: category || "General",
-      rating: rating || 4.8,
-      inStock: inStock ?? true,
+      id: cleanId,
+      name: name.trim().slice(0, 200),
+      price: numericPrice,
+      originalPrice: typeof originalPrice === "number" && Number.isFinite(originalPrice) ? originalPrice : undefined,
+      image: typeof image === "string" && image.trim() ? image.trim().slice(0, 500) : "/iphone17.png",
+      category: typeof category === "string" && category.trim() ? category.trim().slice(0, 100) : "General",
+      rating: typeof rating === "number" && Number.isFinite(rating) ? Math.min(Math.max(rating, 0), 5) : 4.8,
+      inStock: inStock !== undefined ? Boolean(inStock) : true,
     };
 
     const updatedWishlist = [...existingWishlist, newItem];
@@ -68,8 +72,9 @@ export async function POST(req: NextRequest) {
       item: newItem,
       wishlist: updatedWishlist,
     }, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to add to wishlist" }, { status: 500 });
+  } catch (error) {
+    console.error("[Wishlist POST] Error:", error);
+    return NextResponse.json({ error: "Failed to add to wishlist" }, { status: 500 });
   }
 }
 
@@ -92,7 +97,7 @@ export async function DELETE(req: NextRequest) {
     if (productId === "clear-all") {
       updatedWishlist = [];
     } else {
-      updatedWishlist = (user.wishlist || []).filter((item: any) => item.id !== productId);
+      updatedWishlist = (user.wishlist || []).filter((item: Record<string, unknown>) => item.id !== productId);
     }
 
     await safeUpdateUser(user.id, { wishlist: updatedWishlist });
@@ -101,7 +106,8 @@ export async function DELETE(req: NextRequest) {
       success: true,
       wishlist: updatedWishlist,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to remove from wishlist" }, { status: 500 });
+  } catch (error) {
+    console.error("[Wishlist DELETE] Error:", error);
+    return NextResponse.json({ error: "Failed to remove from wishlist" }, { status: 500 });
   }
 }

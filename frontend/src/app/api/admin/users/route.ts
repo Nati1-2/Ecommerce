@@ -135,7 +135,8 @@ export async function POST(req: NextRequest) {
     };
 
     return NextResponse.json({ success: true, user: created });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to create user account" }, { status: 500 });
+  } catch (err) {
+    console.error("[AdminUsers POST] Error:", err);
+    return NextResponse.json({ error: "Failed to create user account" }, { status: 500 });
   }
 }

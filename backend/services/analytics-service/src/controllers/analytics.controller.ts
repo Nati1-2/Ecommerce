@@ -37,7 +37,7 @@ export class AnalyticsController {
    */
   public static async getRevenueChart(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = Math.min(Math.max(parseInt(req.query.days as string, 10) || 30, 1), 365);
       const chartData = await AnalyticsService.getRevenueChartData(days);
       res.status(200).json({ success: true, data: chartData });
     } catch (error) {
@@ -50,8 +50,8 @@ export class AnalyticsController {
    */
   public static async getAllLogs(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 20;
+      const page = Math.max(parseInt(req.query.page as string, 10) || 1, 1);
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 20, 1), 100);
 
       const result = await AnalyticsService.getAllDailyLogs(page, limit);
 

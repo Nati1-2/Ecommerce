@@ -175,8 +175,8 @@ export class OrderController {
    */
   public static async getAllOrders(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 20;
+      const page = Math.max(parseInt(req.query.page as string, 10) || 1, 1);
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 20, 1), 100);
 
       const result = await OrderService.getAllOrders(page, limit);
 
